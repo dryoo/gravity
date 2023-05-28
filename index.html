@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+
+    <meta charset="UTF-8" />
+    <title>천체 중력 모델</title>
+    <style>
+        html,
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+        }
+
+        #option {
+            position: fixed;
+            bottom: 0;
+            padding: 1rem;
+            background-color: rgba(128, 127, 128, 0.7);
+            border-radius: 1rem;
+        }
+    </style>
+</head>
+
+<body>
+    <canvas id="canvas"></canvas>
+    <div id="option">
+        <input type="checkbox" id="btnWrapAround" name="WrapAround">
+        <label for="btnWrapAround">Wrap Around</label>
+        <input type="checkbox" id="btnBlob" name="Blob">
+        <label for="btnBlob">Blob / Circle</label>
+        <input type="button" id="btnZoomOut" value="Zoom Out">
+
+    </div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        let wrapAround = false;
+
+        let center = true;
+        let blob = true;
+        let objects = [];
+        let numObjects = 100;
+        let time = 0;
+        let totalMass = 0;
+        let cx = 0;
+        let cy = 0;
+
+
+        function moveCenter(tx, ty) {
+            for (let i = 0; i < numObjects; i++) {
+                const obj = objects[i];
+                obj.x += tx;
+                obj.y += ty;
+            }
+        }
+
+        function zoomOut() {
+            for (let i = 0; i < numObjects; i++) {
+                const obj = objects[i]; 
+              //  obj.x *= 0.9;
+                obj.y =obj.y * 0.9;
+              //  obj.radius *= 0.9;
+            }
+        }
+
+        function init() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+            ctx.fillStyle = 'white';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            for (let i = 0; i < numObjects; i++) {
+                const mass = Math.random() * 20 + 10;
+                const radius = Math.random() * 10 + 1;
+                const density = mass / (3.14 * radius * radius);
+                const x = Math.random() * (canvas.width - radius * 2) + radius;
+                const y = Math.random() * (canvas.height - radius * 2) + radius;
+                const dx = (Math.random() - 0.5) * 2;
+                const dy = (Math.random() - 0.5) * 2;
+                const wave = 1;
+                const rot = Math.random() * 360;
+                const drot = ((Math.random() - 0.5) * 2) * 5;
+                objects.push({ x, y, dx, dy, mass, density, radius, wave, rot, drot });
+
+                totalMass += mass;
+            }
+            update();
+        }
+
+
+
+        /////////////////////////////////////////
+        // 업데이트 
+        /////////////////////////////////////////
+        function update() {
+            ctx.fillStyle = 'rgba(255,255,255,0.2)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            let tempX = 0;
+            let tempY = 0;
+
+            for (let i = 0; i < numObjects; i++) {
+                const obj1 = objects[i];
+
+                for (let j = i + 1; j < numObjects; j++) {
+                    const obj2 = objects[j];
+                    applyGravity(obj1, obj2);
+                }
+
+                obj1.x += obj1.dx;
+                obj1.y += obj1.dy;
+
+                obj1.rot += obj1.drot;
+
+                // wave 감소
+                if (obj1.wave > 1) { obj1.wave += -0.01 };
+
+                // 각속도 감소
+                obj1.drot = obj1.drot * 0.999;
+
+
+                // 경계를 넘어가면 반대쪽으로 나옴
+                if (wrapAround) {
+                    if (obj1.x + obj1.radius > canvas.width) {
+                        obj1.x = obj1.radius;
+                    } else if (obj1.x - obj1.radius < 0) {
+                        obj1.x = canvas.width - obj1.radius;
+                    }
+
+                    if (obj1.y + obj1.radius > canvas.height) {
+                        obj1.y = obj1.radius;
+                    } else if (obj1.y - obj1.radius < 0) {
+                        obj1.y = canvas.height - obj1.radius;
+                    }
+                }
+
+                // 질량 중심좌표 계산 준비
+                tempX += obj1.x * obj1.mass;
+                tempY += obj1.y * obj1.mass;
+            }
+
+            // 질량 중심 좌표 계산
+            cx = tempX / totalMass;
+            cy = tempY / totalMass;
+
+            // 질량중심으로 화면 고정
+            if (center) {
+                moveCenter((canvas.width / 2 - cx) / 10, (canvas.height / 2 - cy) / 10);
+                //    const normalizedVector = normalizeVector(canvas.width / 2 - cx, canvas.height / 2 - cy);
+                //    moveCenter(normalizedVector.x*10, normalizedVector.y*10);
+                //  cx = canvas.width / 2;
+                //  cy = canvas.height / 2;
+
+            }
+
+            for (let i = 0; i < numObjects; i++) {
+                const obj = objects[i];
+                if (blob) {
+                    drawBlob(obj);
+                }
+                else {
+                    drawObject(obj);
+                }
+            }
+
+            // 질량 중심 좌표 그리기
+            drawCrosshair(cx, cy, 5);
+
+            time++;
+            ctx.fillStyle = 'black';
+            ctx.font = '16px Arial';
+            ctx.fillText('개체 수: ' + numObjects + ' 총질량:' + totalMass, 10, 20);
+            ctx.fillText('경과 시간: ' + Math.round(time / 60 * 10) / 10, 10, 40); // 60 fps라고 가정
+            ctx.fillText('0: ' + Math.round(objects[0].x) + ' ' + Math.round(objects[0].y) + ' ' + Math.round(objects[0].mass) + ' ' + Math.round(objects[0].radius), 10, 60);
+            ctx.fillText('c ' + Math.round(cx) + ' ' + Math.round(cy), 10, 80);
+            requestAnimationFrame(update);
+        }
+
+        function applyGravity(obj1, obj2) {
+            const dx = obj2.x - obj1.x;
+            const dy = obj2.y - obj1.y;
+            const distance = Math.sqrt(dx * dx + dy * dy);
+            const force = (obj1.mass * obj2.mass) / (distance * distance);
+
+            const accelerationX = (force * dx) / (distance * obj1.mass);
+            const accelerationY = (force * dy) / (distance * obj1.mass);
+
+            obj1.dx += accelerationX;
+            obj1.dy += accelerationY;
+            obj2.dx -= accelerationX;
+            obj2.dy -= accelerationY;
+
+            checkCollision(obj1, obj2, distance);
+        }
+
+        //
+        // 충돌 작업
+        //
+        function checkCollision(obj1, obj2, distance) {
+            if (distance < obj1.radius + obj2.radius) {
+                // 속도의 가중평균
+                obj1.dx = weightedAverage(obj1.dx, obj1.mass, obj2.dx, obj2.mass);
+                obj1.dy = weightedAverage(obj1.dy, obj1.mass, obj2.dy, obj2.mass);
+
+                // 지름의 평균
+                obj1.radius = Math.sqrt(obj1.radius ** 2 + obj2.radius ** 2);
+                // obj1.radius = (obj1.radius + obj2.radius) / 2;
+
+
+                obj1.density = 1;
+
+                //좌표의 가중평균
+                obj1.x = weightedAverage(obj1.x, obj1.mass, obj2.x, obj2.mass);
+                obj1.y = weightedAverage(obj1.y, obj1.mass, obj2.y, obj2.mass);
+
+
+                // 충돌각에 따른 각속도 변화
+                if (calculateAngle(obj1.dx, obj1.dy, obj2.dx, obj2.dy) > 90) {
+                    obj1.drot = weightedAverage(obj1.drot, obj1.mass, obj2.drot, obj2.mass);
+                } else {
+                    obj1.drot = weightedAverage(obj1.drot, speed(obj1.dx, obj1.dy), obj2.drot, speed(obj2.dx, obj2.dy)) * 2;
+                }
+
+
+                // 충돌시 웨브 증가
+                obj1.wave = weightedAverage(obj1.wave, obj1.mass, obj2.wave, obj2.mass) + 1;
+
+                //질량 병합
+                obj1.mass += obj2.mass;
+
+
+
+                objects.splice(objects.indexOf(obj2), 1);
+                numObjects--;
+            }
+        }
+
+        function drawCrosshair(x, y, size) {
+            ctx.beginPath();
+            ctx.moveTo(x - size, y);
+            ctx.lineTo(x + size, y);
+            ctx.moveTo(x, y - size);
+            ctx.lineTo(x, y + size);
+            ctx.strokeStyle = "red";
+            ctx.stroke();
+        }
+
+        function drawObject(obj) {
+            ctx.beginPath();
+            ctx.arc(obj.x, obj.y, obj.radius, 0, Math.PI * 2, false);
+            const densityRatio = obj.density / 10;
+            // const color = `rgb(${255 - densityRatio * 255}, ${255 - densityRatio * 255}, ${255 - densityRatio * 255})`;
+            const color = `rgb(${255}, ${255}, ${255})`;
+
+            ctx.fillStyle = "black";
+            ctx.fill();
+            ctx.closePath();
+        }
+
+        function drawBlob(obj) {
+            // Set the colors
+            ctx.fillStyle = "White"; // Red
+            ctx.strokeStyle = "#000000"; // Black
+
+            // Draw the circle with wavy margin
+            const centerX = obj.x;
+            const centerY = obj.y;
+            const radius = obj.radius;
+            const waveLength = Math.round(obj.radius / 7 + obj.wave);
+            const waveAmplitude = Math.sin(time / 20) + (obj.radius / 100) + obj.wave;
+
+            ctx.beginPath();
+
+            // Matrix transformation
+            ctx.translate(centerX, centerY);
+            ctx.rotate(obj.rot * Math.PI / 180);
+            ctx.translate(-centerX, -centerY);
+
+            ctx.moveTo(centerX + radius, centerY);
+
+            for (let angle = 0; angle <= Math.PI * 2; angle += 0.1) {
+                const x =
+                    centerX + Math.cos(angle) * (radius + Math.sin(angle * waveLength) * waveAmplitude);
+                const y =
+                    centerY + Math.sin(angle) * (radius + Math.sin(angle * waveLength) * waveAmplitude);
+                ctx.lineTo(x, y);
+            }
+
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+
+            //회전 복구
+            ctx.translate(centerX, centerY);
+            ctx.rotate(- obj.rot * Math.PI / 180);
+            ctx.translate(-centerX, -centerY);
+        }
+
+        // 각도 계산 (벡터)
+        function calculateAngle(x1, y1, x2, y2) {
+            const dotProduct = x1 * x2 + y1 * y2;
+            const magnitude1 = Math.sqrt(x1 * x1 + y1 * y1);
+            const magnitude2 = Math.sqrt(x2 * x2 + y2 * y2);
+
+            const cosAngle = dotProduct / (magnitude1 * magnitude2);
+            const radianAngle = Math.acos(cosAngle);
+            const degreeAngle = radianAngle * (180 / Math.PI);
+
+            return degreeAngle;
+        }
+
+        // 속도 계산
+        function speed(dx, dy) {
+            return Math.sqrt(dx ** 2 + dy ** 2);
+        }
+
+        // 가중평균
+        function weightedAverage(val1, w1, val2, w2) {
+            return (val1 * w1 + val2 * w2) / (w1 + w2);
+        }
+
+        function normalizeVector(x, y) {
+            const magnitude = Math.sqrt(x * x + y * y);
+            if (magnitude !== 0) {
+                const normalizedX = x / magnitude;
+                const normalizedY = y / magnitude;
+                return { x: normalizedX, y: normalizedY };
+            } else {
+                return { x: 0, y: 0 }; // Handling zero magnitude case
+            }
+        }
+
+        function handleMiddleButtonClick(event) {
+            if (event.button === 1) {
+                console.log("Middle mouse button clicked!");
+                console.log("Mouse coordinates - X: " + event.clientX + ", Y: " + event.clientY);
+
+                moveCenter(canvas.width / 2 - cx, canvas.height / 2 - cy);
+
+                cx = canvas.width / 2;
+                cy = canvas.height / 2;
+
+            }
+        }
+
+
+
+        window.addEventListener('resize', function () {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+
+        });
+
+        // Add event listener to the button
+        const button1 = document.getElementById("btnWrapAround");
+        button1.addEventListener("click", function () { wrapAround = !wrapAround; });
+        const button2 = document.getElementById("btnBlob");
+        button2.addEventListener("click", function () { blob = !blob; });
+        //btnZoomOut
+        const button3 = document.getElementById("btnZoomOut");
+        button3.addEventListener("click", zoomOut());
+
+        window.addEventListener("mousedown", handleMiddleButtonClick);
+
+
+        init();
+    </script>
+</body>
+
+</html>
