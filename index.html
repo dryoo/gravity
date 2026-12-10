@@ -223,6 +223,7 @@
       <button id="btnExport">파일저장</button>
       <label class="filebtn">파일불러오기<input id="fileIn" type="file" accept=".json,application/json"></label>
     </div>
+    <div class="row"><button id="btnLink">🔗 현재 상태 링크 복사</button></div>
     <div class="row" style="justify-content:space-between">
       <label class="chk"><input id="trail" type="checkbox" checked>궤적</label>
       <label class="chk"><input id="labels" type="checkbox">질량</label>
@@ -1365,6 +1366,7 @@ const $ = id => document.getElementById(id);
 const speedEl = $('speed'), restEl = $('rest'), gravEl = $('grav');
 
 function tsFromSlider(v) { return 0.1 * Math.pow(100, v / 100); }
+function sliderFromTs(ts) { return Math.max(0, Math.min(100, Math.round(100 * Math.log(ts / 0.1) / Math.log(100)))); }
 function setSliders() {
   gravEl.value = String(Math.round(params.G * 100));
   $('gravv').textContent = params.G.toFixed(1);
@@ -1580,6 +1582,176 @@ function deserialize(data) {
   updateStats(true);
 }
 
+
+/* ───────────────────────── 상태 링크 (URL 인코딩) ───────────────────────── */
+function toast(msg) {
+  let t = document.getElementById('toast');
+  if (!t) {
+    t = document.createElement('div');
+    t.id = 'toast';
+    t.style.cssText = 'position:fixed;left:50%;bottom:26px;transform:translateX(-50%);z-index:20;' +
+      'background:rgba(16,26,44,.95);border:1px solid rgba(120,170,255,.4);color:#dbe7ff;' +
+      'padding:9px 14px;border-radius:9px;font-size:12px;max-width:86vw;text-align:center;pointer-events:none';
+    document.body.appendChild(t);
+  }
+  t.textContent = msg;
+  t.style.opacity = '1';
+  clearTimeout(t._h);
+  t._h = setTimeout(() => { t.style.opacity = '0'; }, 2600);
+}
+
+function toB64(u8) {
+  let s = '';
+  for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function fromB64(str) {
+  const s = atob(str.replace(/-/g, '+').replace(/_/g, '/'));
+  const u = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i);
+  return u;
+}
+
+function buildStateBytes() {
+  const enc = new TextEncoder();
+  const names = [];
+  let nameLen = 0;
+  for (let i = 0; i < N; i++) {
+    const b = enc.encode(NAMES[i] || '');
+    names.push(b); nameLen += b.length;
+  }
+  const size = 42 + nameLen + N * 27 + 2 + ORBITERS.length * 16;
+  const buf = new ArrayBuffer(size);
+  const dv = new DataView(buf), u8 = new Uint8Array(buf);
+  let o = 0;
+  dv.setUint8(o++, 2);
+  dv.setUint8(o++, (longTrail ? 1 : 0) | (trails ? 2 : 0) | (autoCycle ? 4 : 0) |
+                    (starfieldOn ? 8 : 0) | (showLabels ? 16 : 0) | (alwaysMerge ? 32 : 0) | (playing ? 64 : 0));
+  dv.setUint8(o++, timeUnit === '일' ? 1 : 0);
+  dv.setUint8(o++, Math.max(0, PRESET_ORDER.indexOf(presetName)));
+  dv.setUint16(o, N, true); o += 2;
+  const fl = [params.G, params.rest, params.soft, cam.x, cam.y, cam.z, simTime, preferredFit || 0, timeScale];
+  for (const v of fl) { dv.setFloat32(o, v, true); o += 4; }
+  for (let i = 0; i < N; i++) {
+    dv.setFloat32(o, X[i], true); o += 4;
+    dv.setFloat32(o, Y[i], true); o += 4;
+    dv.setFloat32(o, VX[i], true); o += 4;
+    dv.setFloat32(o, VY[i], true); o += 4;
+    dv.setFloat32(o, M[i], true); o += 4;
+    dv.setFloat32(o, R[i], true); o += 4;
+    dv.setUint8(o++, Math.round(HU[i] * 255));
+    dv.setUint8(o++, (BH[i] ? 1 : 0) | (CM[i] ? 2 : 0));
+    const nb = names[i], len = Math.min(255, nb.length);
+    dv.setUint8(o++, len);
+    u8.set(nb.subarray(0, len), o); o += len;
+  }
+  dv.setUint16(o, ORBITERS.length, true); o += 2;
+  for (const ob of ORBITERS) {
+    dv.setUint16(o, ob.i, true); o += 2;
+    dv.setUint16(o, ob.host, true); o += 2;
+    dv.setFloat32(o, ob.dist, true); o += 4;
+    dv.setFloat32(o, ob.ang, true); o += 4;
+    dv.setFloat32(o, ob.omega, true); o += 4;
+  }
+  return u8.slice(0, o);
+}
+
+function unpackState(bytes) {
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let o = 0;
+  const ver = dv.getUint8(o++);
+  if (ver !== 2) throw new Error('버전 불일치');
+  const fl = dv.getUint8(o++), unit = dv.getUint8(o++);
+  const pIdx = dv.getUint8(o++);
+  const n = dv.getUint16(o, true); o += 2;
+  const g = dv.getFloat32(o, true); o += 4;
+  const rest = dv.getFloat32(o, true); o += 4;
+  const soft = dv.getFloat32(o, true); o += 4;
+  const cx = dv.getFloat32(o, true); o += 4;
+  const cy = dv.getFloat32(o, true); o += 4;
+  const cz = dv.getFloat32(o, true); o += 4;
+  const t = dv.getFloat32(o, true); o += 4;
+  const fitR = dv.getFloat32(o, true); o += 4;
+  const ts = dv.getFloat32(o, true); o += 4;
+  const dec = new TextDecoder();
+  const bodies = [], cmFlags = [];
+  for (let i = 0; i < n; i++) {
+    const x = dv.getFloat32(o, true); o += 4;
+    const y = dv.getFloat32(o, true); o += 4;
+    const vx = dv.getFloat32(o, true); o += 4;
+    const vy = dv.getFloat32(o, true); o += 4;
+    const m = dv.getFloat32(o, true); o += 4;
+    const r = dv.getFloat32(o, true); o += 4;
+    const hue = dv.getUint8(o++) / 255;
+    const bf = dv.getUint8(o++);
+    const len = dv.getUint8(o++);
+    const nm = len ? dec.decode(bytes.subarray(o, o + len)) : '';
+    o += len;
+    bodies.push([x, y, vx, vy, m, r, hue, nm, bf & 1]);
+    cmFlags.push((bf & 2) ? 1 : 0);
+  }
+  const oc = dv.getUint16(o, true); o += 2;
+  const orbiters = [];
+  for (let k = 0; k < oc; k++) {
+    const i = dv.getUint16(o, true); o += 2;
+    const host = dv.getUint16(o, true); o += 2;
+    const dist = dv.getFloat32(o, true); o += 4;
+    const ang = dv.getFloat32(o, true); o += 4;
+    const omega = dv.getFloat32(o, true); o += 4;
+    orbiters.push([i, host, dist, ang, omega]);
+  }
+  return { g, rest, soft, cx, cy, cz, t, fitR, ts, unit, fl, bodies, orbiters, cmFlags, pIdx };
+}
+
+function applyState(st) {
+  deserialize({ g: st.g, rest: st.rest, time: st.t, fitR: null, bodies: st.bodies, orbiters: st.orbiters });
+  for (let i = 0; i < N && i < st.cmFlags.length; i++) CM[i] = st.cmFlags[i];
+  cam.x = st.cx; cam.y = st.cy; cam.z = st.cz;
+  prevCamZ = 0;                       // 카메라 보정 건너뛰기
+  timeUnit = st.unit ? '일' : 's';
+  if (PRESET_ORDER[st.pIdx]) { presetName = PRESET_ORDER[st.pIdx]; $('preset').value = presetName; }
+  updateHelp(); updatePanelTitle();
+  longTrail = !!(st.fl & 1); trails = !!(st.fl & 2); autoCycle = !!(st.fl & 4);
+  starfieldOn = !!(st.fl & 8); showLabels = !!(st.fl & 16); alwaysMerge = !!(st.fl & 32);
+  playing = !!(st.fl & 64);
+  $('longChk').checked = longTrail;
+  $('cycleChk').checked = autoCycle;
+  $('trail').checked = trails;
+  $('starsChk').checked = starfieldOn;
+  $('labels').checked = showLabels;
+  $('mergeAll').checked = alwaysMerge;
+  $('btnPlay').textContent = playing ? '일시정지' : '재생';
+  timeScale = st.ts > 0 ? st.ts : timeScale;
+  speedEl.value = sliderFromTs(timeScale);
+  $('speedv').textContent = (timeScale < 0.95 ? timeScale.toFixed(2) : timeScale.toFixed(1)) + '×';
+  bg.style.display = starfieldOn ? '' : 'none';
+  if (starfieldOn) drawStars(true);
+  updateStats(true);
+  cycleStart = performance.now();
+}
+
+async function encodeStateLink() {
+  const bytes = buildStateBytes();
+  let out = bytes, tag = 'r';
+  try {
+    if (window.CompressionStream) {
+      const ab = await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer();
+      if (ab.byteLength < bytes.length) { out = new Uint8Array(ab); tag = 'z'; }
+    }
+  } catch (e) {}
+  return tag + toB64(out);
+}
+
+async function decodeStateLink(tok) {
+  const tag = tok[0];
+  let bytes = fromB64(tok.slice(1));
+  if (tag === 'z') {
+    const ab = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer();
+    bytes = new Uint8Array(ab);
+  }
+  return unpackState(bytes);
+}
+
 function getSlots() {
   try { return JSON.parse(localStorage.getItem(LS_INDEX) || '[]'); }
   catch (e) { return []; }
@@ -1641,6 +1813,18 @@ function openModal(title, showSave) {
 }
 
 $('btnSave').addEventListener('click', () => openModal('임시저장', true));
+$('btnLink').addEventListener('click', async () => {
+  toast('링크 만드는 중…');
+  try {
+    const tok = await encodeStateLink();
+    const u = new URL(location.href);
+    u.searchParams.set('s', tok);
+    u.searchParams.delete('p');
+    history.replaceState(null, '', u.pathname + u.search + u.hash);
+    try { await navigator.clipboard.writeText(u.href); toast('링크를 복사했어요 · ' + u.href.length.toLocaleString() + '자'); }
+    catch (e) { toast('주소창의 링크를 복사해주세요 · ' + u.href.length.toLocaleString() + '자'); }
+  } catch (e) { toast('링크 생성 실패'); }
+});
 $('btnLoad').addEventListener('click', () => openModal('불러오기', false));
 $('closeModal').addEventListener('click', () => $('modal').classList.add('hidden'));
 $('modal').addEventListener('click', e => { if (e.target === $('modal')) $('modal').classList.add('hidden'); });
@@ -1691,11 +1875,13 @@ const startTs = tsFromSlider(+speedEl.value);
 timeScale = startTs;
 $('speedv').textContent = '1.0×';
 const qs = new URLSearchParams(location.search);
+const sTok = qs.get('s');
 const wantP = qs.get('p') || qs.get('preset');
 const startName = (wantP && generators[wantP]) ? wantP : 'bhdisk';
 if (qs.get('long') === '1') { longTrail = true; $('longChk').checked = true; }
 if (qs.get('cycle') === '0' || qs.get('cycle') === 'off') { autoCycle = false; $('cycleChk').checked = false; }
 applyPreset(startName);
+if (sTok) decodeStateLink(sTok).then(applyState).catch(() => toast('링크를 읽지 못했어요'));
 placeHelp();
 updateHelp();
 setTimeout(() => {
