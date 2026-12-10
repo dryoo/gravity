@@ -412,7 +412,23 @@ function bounceBodies(i, j, nx, ny, d, e) {
   }
 }
 
+function remapSnaps(oldN) {
+  for (let s = 0; s < SNAPS.length; s++) {
+    const sn = SNAPS[s];
+    if (sn.id.length !== oldN) continue;
+    const p = new Float32Array(N * 2), id = new Int32Array(N);
+    for (let i = 0; i < oldN; i++) {
+      const k = REMAP[i];
+      if (k < 0) continue;
+      p[k * 2] = sn.p[i * 2]; p[k * 2 + 1] = sn.p[i * 2 + 1];
+      id[k] = sn.id[i];
+    }
+    SNAPS[s] = { p, id };
+  }
+}
+
 function compact() {
+  const oldN = N;
   let k = 0;
   for (let i = 0; i < N; i++) REMAP[i] = -1;
   for (let i = 0; i < N; i++) {
@@ -435,6 +451,7 @@ function compact() {
     followIdx = REMAP[followIdx];
     if (followIdx < 0) updateFollowChip();
   }
+  if (SNAPS.length && N !== oldN) remapSnaps(oldN);
 }
 
 function collide() {
