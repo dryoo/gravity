@@ -1156,20 +1156,28 @@ function render() {
   lctx.clearRect(0, 0, W, H);
   if (longTrail && SNAPS.length > 1) {
     const stepS = N > 700 ? 2 : 1;
-    lctx.beginPath();
-    for (let i = 0; i < N; i++) {
-      let started = false;
-      const k = i * 2;
-      for (let s = 0; s < SNAPS.length; s += stepS) {
-        const sn = SNAPS[s];
-        if (k + 1 >= sn.p.length || sn.id[i] !== ID[i]) { started = false; continue; }
-        const hx = sn.p[k] * z + ox, hy = sn.p[k + 1] * z + oy;
-        if (started) lctx.lineTo(hx, hy); else { lctx.moveTo(hx, hy); started = true; }
+    const base = N > 200 ? 0.30 : 0.48;
+    const STEPS = 6, L = SNAPS.length;
+    for (let st = 0; st < STEPS; st++) {
+      const s0 = Math.max(0, Math.floor(L * st / STEPS) - 1);
+      const s1 = Math.floor(L * (st + 1) / STEPS);
+      if (s1 - s0 < 2) continue;
+      const alpha = base * Math.pow((st + 1) / STEPS, 2.2);   // 오래된 조각일수록 거의 투명
+      lctx.beginPath();
+      for (let i = 0; i < N; i++) {
+        let started = false;
+        const k = i * 2;
+        for (let s = s0; s < s1; s += stepS) {
+          const sn = SNAPS[s];
+          if (k + 1 >= sn.p.length || sn.id[i] !== ID[i]) { started = false; continue; }
+          const hx = sn.p[k] * z + ox, hy = sn.p[k + 1] * z + oy;
+          if (started) lctx.lineTo(hx, hy); else { lctx.moveTo(hx, hy); started = true; }
+        }
       }
+      lctx.strokeStyle = 'rgba(150,162,182,' + alpha.toFixed(3) + ')';
+      lctx.lineWidth = 1;
+      lctx.stroke();
     }
-    lctx.strokeStyle = 'rgba(150,162,182,' + (N > 200 ? 0.28 : 0.45) + ')';
-    lctx.lineWidth = 1;
-    lctx.stroke();
   }
 
   fctx.clearRect(0, 0, W, H);
