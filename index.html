@@ -291,6 +291,8 @@ let cycleStart = performance.now();
 const TRAILS = new Map();   // 개체 고유번호 → 궤적 링 버퍼 (번호가 밀려도 안전)
 const MAXP = 170;           // 궤적 최대 점 수
 const TRC = new Array(CAP);
+const TRN = new Int32Array(CAP), TRD = new Int32Array(CAP);
+let trailClock = 0;         // 일시정지 중에는 늘지 않는 궤적 시계 (초)
 let snapAcc = 0;
 let starfieldOn = true;
 let showLabels = false;
@@ -1156,27 +1158,37 @@ function render() {
   }
 
   lctx.clearRect(0, 0, W, H);
-  if (longTrail && N > 0) {
+  if (longTrail) {
+    const interval = N > 700 ? 0.6 : 0.35;
     const keep = N > 700 ? 110 : MAXP;
     const base = N > 200 ? 0.30 : 0.48;
     const STEPS = 6;
-    for (let i = 0; i < N; i++) TRC[i] = TRAILS.get(ID[i]) || null;
+    let cnt = 0;
+    // 개체 생사와 무관하게 시간 기준으로만 유지·소멸
+    for (const [id, t] of TRAILS) {
+      const age = trailClock - t.last;
+      const drop = age > 0 ? Math.floor(age / interval) : 0;
+      if (drop >= t.n) { TRAILS.delete(id); continue; }
+      const avail = Math.min(t.n - drop, keep);
+      if (avail < 2) continue;
+      TRC[cnt] = t; TRN[cnt] = avail; TRD[cnt] = drop; cnt++;
+    }
     for (let st = 0; st < STEPS; st++) {
       const alpha = base * Math.pow((st + 1) / STEPS, 2.2);   // 오래된 조각일수록 거의 투명
       lctx.beginPath();
-      for (let i = 0; i < N; i++) {
-        const t = TRC[i];
-        if (!t || t.n < 2) continue;
-        const n = t.n < keep ? t.n : keep;
+      for (let q = 0; q < cnt; q++) {
+        const t = TRC[q], n = TRN[q], drop = TRD[q];
         let a = Math.floor(n * st / STEPS);
         if (st) a -= 1;
         if (a < 0) a = 0;
         const b = Math.floor(n * (st + 1) / STEPS);
         if (b - a < 2) continue;
         let started = false;
+        let baseIdx = t.head - t.n + drop;
+        if (baseIdx < 0) baseIdx += MAXP;
         for (let k = a; k < b; k++) {
-          let idx = t.head - n + k;
-          if (idx < 0) idx += MAXP;
+          let idx = baseIdx + k;
+          if (idx >= MAXP) idx -= MAXP;
           const hx = t.buf[idx * 2] * z + ox, hy = t.buf[idx * 2 + 1] * z + oy;
           if (started) lctx.lineTo(hx, hy); else { lctx.moveTo(hx, hy); started = true; }
         }
@@ -1280,6 +1292,7 @@ function maxSubsteps(n) {
 
 function frame(now) {
   const dtReal = Math.min(0.1, (now - lastFrame) / 1000);
+  if (playing) trailClock += dtReal;
   lastFrame = now;
 
   if (autoCycle && playing) {
@@ -1317,11 +1330,7 @@ function frame(now) {
           t.buf[t.head * 2] = X[i]; t.buf[t.head * 2 + 1] = Y[i];
           t.head = (t.head + 1) % MAXP;
           if (t.n < MAXP) t.n++;
-        }
-        if (TRAILS.size > N + 20) {
-          const live = new Set();
-          for (let i = 0; i < N; i++) live.add(ID[i]);
-          for (const key of TRAILS.keys()) if (!live.has(key)) TRAILS.delete(key);
+          t.last = trailClock;
         }
       }
     }
