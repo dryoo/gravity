@@ -229,7 +229,7 @@
     </div>
     <div class="row" style="justify-content:space-between">
       <label class="chk"><input id="cycleChk" type="checkbox" checked>자동 순환 5분</label>
-      <label class="chk"><input id="longChk" type="checkbox" checked>긴 궤적</label>
+      <label class="chk"><input id="longChk" type="checkbox">긴 궤적</label>
     </div>
   </div>
   <div id="tip">여기를 눌러 샘플을 골라보세요 ▼</div>
@@ -280,7 +280,7 @@ const params = { G: 2.0, rest: 0.20, soft: 7 };
 let timeScale = 1.0;
 let playing = true;
 let trails = true;
-let longTrail = true;
+let longTrail = false;
 let autoCycle = true;
 const CYCLE_MS = 300000, CYCLE_WARN = 10000;   // 5분 후 10초 카운트다운
 let cycleStart = performance.now();
@@ -1368,8 +1368,6 @@ function applyPreset(name) {
   hidePresetHint();
   presetName = name;
   document.getElementById('preset').value = name;
-  longTrail = !(name === 'dust200' || name === 'dust1000');   // 흩날리는 소행성 장면은 기본 꺼짐
-  document.getElementById('longChk').checked = longTrail;
   generators[name]();
   updateHelp();
   placeHelp();
