@@ -21,6 +21,7 @@
   canvas{position:fixed;inset:0;display:block}
   #bg{z-index:0}
   #cv{z-index:1}
+  #fx{z-index:2;pointer-events:none}
   #top{
     position:fixed;top:0;left:0;right:0;z-index:3;display:flex;justify-content:space-between;
     align-items:flex-start;padding:11px 14px;pointer-events:none;text-shadow:0 1px 8px #000;
@@ -172,12 +173,14 @@
 <body>
 <canvas id="bg"></canvas>
 <canvas id="cv"></canvas>
+<canvas id="fx"></canvas>
 
 <div id="top">
   <div id="title">🌌 우주 먼지<small>중력 시뮬레이터</small><a id="homeBtn" href="https://vaslor.kr/" title="vaslor.kr 홈으로">← vaslor.kr</a></div>
   <div id="stats">
     <div><span id="cnt">0</span> 개체 · <span id="fps">60</span> fps</div>
     <div><span id="simt">0</span> <span id="tunit">s</span> · <span id="phys">0.0</span> ms</div>
+    <div id="cycleInfo" style="display:none;color:#ffd48a"></div>
   </div>
 </div>
 
@@ -204,6 +207,7 @@
         <option value="real">태양계 (실제 비율)</option>
         <option value="binary">쌍성계</option>
         <option value="three">삼체 · 8자 궤도</option>
+        <option value="comet">혜성</option>
         <option value="disk">원시 행성 원반</option>
         <option value="bhdisk">블랙홀 · 강착 원반</option>
       </select>
@@ -222,6 +226,10 @@
       <label class="chk"><input id="labels" type="checkbox">질량</label>
       <label class="chk"><input id="mergeAll" type="checkbox">항상 병합</label>
       <label class="chk"><input id="starsChk" type="checkbox" checked>별무리</label>
+    </div>
+    <div class="row" style="justify-content:space-between">
+      <label class="chk"><input id="cycleChk" type="checkbox" checked>자동 순환 5분</label>
+      <label class="chk"><input id="longChk" type="checkbox" checked>긴 궤적</label>
     </div>
   </div>
   <div id="tip">여기를 눌러 샘플을 골라보세요 ▼</div>
@@ -263,6 +271,7 @@ const HU = new Float64Array(CAP);
 const AL = new Uint8Array(CAP);
 const NAMES = new Array(CAP).fill('');
 const BH = new Uint8Array(CAP);
+const CM = new Uint8Array(CAP);   // 혜성 표시
 const ORBITERS = [];        // 행성에 고정된 위성 궤도
 const REMAP = new Int32Array(CAP);
 let N = 0;
@@ -271,6 +280,12 @@ const params = { G: 2.0, rest: 0.20, soft: 7 };
 let timeScale = 1.0;
 let playing = true;
 let trails = true;
+let longTrail = true;
+let autoCycle = true;
+const CYCLE_MS = 300000, CYCLE_WARN = 10000;   // 5분 후 10초 카운트다운
+let cycleStart = performance.now();
+let SNAPS = [];        // 긴 궤적용 위치 스냅샷 (0.55초 간격, 약 1분)
+let snapAcc = 0;
 let starfieldOn = true;
 let showLabels = false;
 let alwaysMerge = false;
@@ -287,6 +302,8 @@ const cv  = document.getElementById('cv');
 const ctx = cv.getContext('2d');
 const bg  = document.getElementById('bg');
 const bctx = bg.getContext('2d');
+const fx  = document.getElementById('fx');
+const fctx = fx.getContext('2d');
 let W = 0, H = 0, DPR = 1;
 
 const cam = { x: 0, y: 0, z: 1 };
@@ -300,11 +317,13 @@ for (let i = 0; i < 420; i++) {
 function resize() {
   DPR = Math.min(2, window.devicePixelRatio || 1);
   W = window.innerWidth; H = window.innerHeight;
-  for (const c of [cv, bg]) { c.width = Math.round(W * DPR); c.height = Math.round(H * DPR); }
+  for (const c of [cv, bg, fx]) { c.width = Math.round(W * DPR); c.height = Math.round(H * DPR); }
   cv.style.width = W + 'px'; cv.style.height = H + 'px';
   bg.style.width = W + 'px'; bg.style.height = H + 'px';
+  fx.style.width = W + 'px'; fx.style.height = H + 'px';
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   bctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  fctx.setTransform(DPR, 0, 0, DPR, 0, 0);
 }
 window.addEventListener('resize', () => { resize(); drawStars(true); placeHelp(); });
 
@@ -464,7 +483,8 @@ function updateOrbiters(dt) {
 
 /* ───────────────────────── 샘플 생성 ───────────────────────── */
 function clearAll() {
-  N = 0; simTime = 0; flashes.length = 0; accelValid = false; NAMES.fill(''); BH.fill(0); ORBITERS.length = 0;
+  N = 0; simTime = 0; flashes.length = 0; accelValid = false; NAMES.fill(''); BH.fill(0); CM.fill(0); ORBITERS.length = 0;
+  SNAPS.length = 0; snapAcc = 0;
   timeUnit = 's'; params.soft = 7; preferredFit = null;
   followIdx = -1;
   if (document.getElementById('followChip')) updateFollowChip();
@@ -638,6 +658,28 @@ function genThreeBody() {
   afterGenerate(105);
 }
 
+function genComet() {
+  clearAll();
+  params.G = 2.0; params.rest = 1.0; params.soft = 1.0; baseDt = 0.05;
+  setSliders();
+  const Ms = 60000;
+  addBody(0, 0, 0, 0, 26, 0.12, 1, Ms, '태양');
+  // 타원 궤도: 근일점 40, 원일점 300
+  const rp = 40, ra = 300;
+  const a = (rp + ra) / 2, e = (ra - rp) / (ra + rp);
+  const vp = Math.sqrt(params.G * Ms * (1 + e) / (a * (1 - e)));
+  const hues = [0.55, 0.09];
+  for (let k = 0; k < 2; k++) {
+    const ang = 0.7 + k * 2.6;
+    const i = addBody(Math.cos(ang) * rp, Math.sin(ang) * rp,
+                      -Math.sin(ang) * vp, Math.cos(ang) * vp,
+                      2.2, hues[k], 1, 30, '혜성 ' + (k + 1));
+    if (i >= 0) CM[i] = 1;
+  }
+  timeUnit = 's';
+  afterGenerate(345);
+}
+
 function genBlackHoleDisk() {
   clearAll();
   params.G = 2.0; params.rest = 1.0; baseDt = 0.045;   // 원반이 오래 유지되도록 완전 탄성
@@ -701,6 +743,7 @@ const generators = {
   real: genReal,
   binary: genBinary,
   three: genThreeBody,
+  comet: genComet,
   disk: genDisk,
   bhdisk: genBlackHoleDisk
 };
@@ -1102,6 +1145,64 @@ function render() {
     }
   }
 
+  if (longTrail && SNAPS.length > 1) {
+    const stepS = N > 700 ? 2 : 1;
+    ctx.beginPath();
+    for (let i = 0; i < N; i++) {
+      let started = false;
+      const k = i * 2;
+      for (let s = 0; s < SNAPS.length; s += stepS) {
+        const d = SNAPS[s];
+        if (k + 1 >= d.length) { started = false; continue; }
+        const hx = d[k] * z + ox, hy = d[k + 1] * z + oy;
+        if (started) ctx.lineTo(hx, hy); else { ctx.moveTo(hx, hy); started = true; }
+      }
+    }
+    ctx.strokeStyle = 'rgba(150,162,182,' + (N > 200 ? 0.22 : 0.40) + ')';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+
+  fctx.clearRect(0, 0, W, H);
+  for (let i = 1; i < N; i++) {
+    if (!CM[i]) continue;
+    const sx = X[i] * z + ox, sy = Y[i] * z + oy;
+    const sunSx = X[0] * z + ox, sunSy = Y[0] * z + oy;
+    let tdx = sx - sunSx, tdy = sy - sunSy;
+    const td = Math.hypot(tdx, tdy) || 1;
+    tdx /= td; tdy /= td;
+    const wd = Math.hypot(X[i] - X[0], Y[i] - Y[0]) || 1;
+    const len = Math.min(300, 9000 / wd) * z;
+    const wid = Math.max(2.5, len * 0.06);
+    const g1 = fctx.createLinearGradient(sx, sy, sx + tdx * len, sy + tdy * len);
+    g1.addColorStop(0, 'rgba(205,232,255,0.80)');
+    g1.addColorStop(0.3, 'rgba(140,190,255,0.30)');
+    g1.addColorStop(1, 'rgba(120,170,255,0)');
+    fctx.fillStyle = g1;
+    fctx.beginPath();
+    fctx.moveTo(sx - tdy * wid, sy + tdx * wid);
+    fctx.lineTo(sx + tdx * len, sy + tdy * len);
+    fctx.lineTo(sx + tdy * wid, sy - tdx * wid);
+    fctx.fill();
+    const a2 = 0.24, c2 = Math.cos(a2), s2 = Math.sin(a2);
+    const dx2 = tdx * c2 - tdy * s2, dy2 = tdx * s2 + tdy * c2;
+    const len2 = len * 0.85;
+    const g2 = fctx.createLinearGradient(sx, sy, sx + dx2 * len2, sy + dy2 * len2);
+    g2.addColorStop(0, 'rgba(255,236,195,0.50)');
+    g2.addColorStop(0.4, 'rgba(255,205,140,0.16)');
+    g2.addColorStop(1, 'rgba(255,190,120,0)');
+    fctx.fillStyle = g2;
+    fctx.beginPath();
+    fctx.moveTo(sx - dy2 * wid * 0.9, sy + dx2 * wid * 0.9);
+    fctx.lineTo(sx + dx2 * len2, sy + dy2 * len2);
+    fctx.lineTo(sx + dy2 * wid * 0.9, sy - dx2 * wid * 0.9);
+    fctx.fill();
+    fctx.beginPath();
+    fctx.arc(sx, sy, Math.max(R[i] * z * 1.15, 2.2), 0, TAU);
+    fctx.fillStyle = 'rgba(240,248,255,0.95)';
+    fctx.fill();
+  }
+
   if (charge) {
     const isBH = charge.bh;
     const rWorld = isBH ? Math.max(3, charge.r * 0.42) : charge.r;
@@ -1157,6 +1258,17 @@ function frame(now) {
   const dtReal = Math.min(0.1, (now - lastFrame) / 1000);
   lastFrame = now;
 
+  if (autoCycle && playing) {
+    const el = now - cycleStart;
+    if (el >= CYCLE_MS) {
+      applyPreset(PRESET_ORDER[(PRESET_ORDER.indexOf(presetName) + 1) % PRESET_ORDER.length]);
+    } else if (el >= CYCLE_MS - CYCLE_WARN) {
+      const ci = $('cycleInfo');
+      ci.style.display = '';
+      ci.textContent = '다음 샘플 ' + Math.ceil((CYCLE_MS - el) / 1000) + '초';
+    }
+  }
+
   if (charge) {
     const p = Math.min(1, (performance.now() - charge.t0) / 1800);
     charge.r = 2 + 40 * Math.pow(p, 0.75);
@@ -1170,6 +1282,17 @@ function frame(now) {
     if (dt > 0.24) dt = 0.24;
     for (let i = 0; i < sub; i++) stepOnce(dt);
     physMsAvg = physMsAvg * 0.85 + (performance.now() - p0) * 0.15;
+    if (longTrail && N > 0 && N <= 2600) {
+      const heavy = N > 700;
+      snapAcc += dtReal;
+      if (snapAcc >= (heavy ? 0.6 : 0.35)) {
+        snapAcc = 0;
+        const d = new Float32Array(N * 2);
+        for (let i = 0; i < N; i++) { d[i * 2] = X[i]; d[i * 2 + 1] = Y[i]; }
+        SNAPS.push(d);
+        if (SNAPS.length > (heavy ? 110 : 170)) SNAPS.shift();
+      }
+    }
   }
 
   render();
@@ -1241,19 +1364,27 @@ function hidePresetHint() {
   placeHelp();
 }
 $('preset').addEventListener('pointerdown', hidePresetHint);
-$('preset').addEventListener('change', e => {
+function applyPreset(name) {
   hidePresetHint();
-  presetName = e.target.value;
-  generators[presetName]();
+  presetName = name;
+  document.getElementById('preset').value = name;
+  longTrail = !(name === 'dust200' || name === 'dust1000');   // 흩날리는 소행성 장면은 기본 꺼짐
+  document.getElementById('longChk').checked = longTrail;
+  generators[name]();
   updateHelp();
   placeHelp();
-});
+  cycleStart = performance.now();
+  document.getElementById('cycleInfo').style.display = 'none';
+}
+$('preset').addEventListener('change', e => applyPreset(e.target.value));
+const PRESET_ORDER = [...document.querySelectorAll('#preset option')].map(o => o.value);
 const PRESET_INFO = {
   dust200: ['랜덤 소행성 200', '무게와 속도가 제각각인 소행성 200개가 서로 끌어당기며 합쳐지는 기본 장면이에요. 탄성이 낮아 부딪히면 대부분 하나로 합쳐져요.'],
   dust1000: ['랜덤 소행성 1000', '같은 장면을 1000개로 늘렸어요. 서로 계산하는 쌍이 50만 개라 무거우니, 느리면 시간 배율을 낮춰보세요.'],
   earthmoon: ['지구 · 달', '지구와 달, 그리고 주변을 도는 작은 파편들이에요. 달은 약 420거리에서 지구를 안정적으로 공전해요.'],
   solar: ['태양계', '태양과 8개 행성을 화면에 맞게 축소한 모형이에요. 질량과 속도는 실제 비율이 아니라 보기 좋게 조정한 값이에요.'],
   real: ['태양계 (실제 비율)', '실제 장반경과 질량 비율을 쓴 태양계예요. 1 시뮬초가 1일이라 수성은 88초, 지구는 365초에 한 바퀴 돌아요. 휠로 확대하면 달과 목성의 위성들도 볼 수 있어요.'],
+  comet: ['혜성', '태양을 크게 도는 긴 타원 궤도의 혜성이에요. 태양에 가까워질수록 꼬리가 길어지고, 멀어지면 짧아져요. 꼬리는 태양 반대쪽으로 뻗어요.'],
   three: ['삼체 · 8자 궤도', '같은 질량의 별 세 개가 하나의 8자 궤도를 함께 도는 삼체 문제의 해예요. 약 25초에 한 바퀴 돌고, 서로를 스치며 계속 같은 모양을 그려요.'],
   binary: ['쌍성계', '같은 무게의 두 항성이 서로를 도는 쌍성계에 먼지 원반을 더한 장면이에요.'],
   disk: ['원시 행성 원반', '중심핵 주위의 원시 행성 원반이에요. 입자들이 원궤도를 돌며 천천히 뭉쳐요.'],
@@ -1320,6 +1451,15 @@ $('starsChk').addEventListener('change', e => {
   if (starfieldOn) drawStars(true);
 });
 $('mergeAll').addEventListener('change', e => { alwaysMerge = e.target.checked; });
+$('cycleChk').addEventListener('change', e => {
+  autoCycle = e.target.checked;
+  cycleStart = performance.now();
+  if (!autoCycle) $('cycleInfo').style.display = 'none';
+});
+$('longChk').addEventListener('change', e => {
+  longTrail = e.target.checked;
+  if (!longTrail) SNAPS.length = 0;
+});
 function togglePanel() {
   hidePresetHint();
   const p = $('panel');
