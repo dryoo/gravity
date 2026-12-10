@@ -1427,7 +1427,7 @@ function applyPreset(name, keepUrl) {
   cycleStart = performance.now();
   document.getElementById('cycleInfo').style.display = 'none';
 }
-$('preset').addEventListener('change', e => applyPreset(e.target.value));
+$('preset').addEventListener('change', e => { applyPreset(e.target.value); minimizePanel(); });
 const PRESET_ORDER = [...document.querySelectorAll('#preset option')].map(o => o.value);
 const PRESET_INFO = {
   dust200: ['랜덤 소행성 200', '무게와 속도가 제각각인 소행성 200개가 서로 끌어당기며 합쳐지는 기본 장면이에요. 탄성이 낮아 부딪히면 대부분 하나로 합쳐져요.'],
@@ -1516,6 +1516,14 @@ function togglePanel() {
   const p = $('panel');
   p.classList.toggle('min');
   $('btnMin').textContent = p.classList.contains('min') ? '▴' : '▾';
+  updatePanelTitle();
+  placeHelp();
+}
+function minimizePanel() {
+  const p = $('panel');
+  if (p.classList.contains('min')) return;
+  p.classList.add('min');
+  $('btnMin').textContent = '▴';
   updatePanelTitle();
   placeHelp();
 }
