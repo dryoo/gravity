@@ -1405,10 +1405,20 @@ function hidePresetHint() {
   placeHelp();
 }
 $('preset').addEventListener('pointerdown', hidePresetHint);
-function applyPreset(name) {
+function syncUrl(name) {
+  try {
+    const u = new URL(location.href);
+    u.searchParams.set('p', name);
+    u.searchParams.delete('preset');
+    history.replaceState(null, '', u.pathname + u.search + u.hash);
+  } catch (e) {}
+}
+
+function applyPreset(name, keepUrl) {
   hidePresetHint();
   presetName = name;
   document.getElementById('preset').value = name;
+  if (!keepUrl) syncUrl(name);
   generators[name]();
   updateHelp();
   placeHelp();
@@ -1680,9 +1690,12 @@ if (window.innerWidth < 560) {
 const startTs = tsFromSlider(+speedEl.value);
 timeScale = startTs;
 $('speedv').textContent = '1.0×';
-presetName = 'bhdisk';
-$('preset').value = 'bhdisk';
-genBlackHoleDisk();
+const qs = new URLSearchParams(location.search);
+const wantP = qs.get('p') || qs.get('preset');
+const startName = (wantP && generators[wantP]) ? wantP : 'bhdisk';
+if (qs.get('long') === '1') { longTrail = true; $('longChk').checked = true; }
+if (qs.get('cycle') === '0' || qs.get('cycle') === 'off') { autoCycle = false; $('cycleChk').checked = false; }
+applyPreset(startName);
 placeHelp();
 updateHelp();
 setTimeout(() => {

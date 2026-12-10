@@ -19,6 +19,18 @@
 - 상태 임시저장(localStorage)과 파일 저장/불러오기
 - 모바일 대응 (패널 자동 접힘, 핀치 확대, 탭 추적)
 
+## 샘플 링크
+
+주소 뒤에 `?p=` 파라미터로 원하는 샘플을 바로 열 수 있습니다.
+
+- `https://vaslor.kr/gravity/?p=bhdisk` 블랙홀 · 강착 원반
+- `https://vaslor.kr/gravity/?p=three` 삼체 · 8자 궤도
+- `https://vaslor.kr/gravity/?p=comet` 혜성
+- `https://vaslor.kr/gravity/?p=real` 실제 비율 태양계
+- `https://vaslor.kr/gravity/?p=earthmoon` 지구 · 달
+
+`&long=1`을 붙이면 긴 궤적이 켜진 상태로, `&cycle=0`을 붙이면 자동 순환이 꺼진 상태로 열립니다. 샘플을 바꾸면 주소의 `p` 값도 자동으로 갱신됩니다.
+
 ## 실행
 
 `index.html`을 브라우저로 열면 바로 실행됩니다.
