@@ -288,7 +288,9 @@ let longTrail = false;
 let autoCycle = true;
 const CYCLE_MS = 300000, CYCLE_WARN = 10000;   // 5분 후 10초 카운트다운
 let cycleStart = performance.now();
-let SNAPS = [];        // 긴 궤적용 위치 스냅샷 (0.55초 간격, 약 1분)
+const TRAILS = new Map();   // 개체 고유번호 → 궤적 링 버퍼 (번호가 밀려도 안전)
+const MAXP = 170;           // 궤적 최대 점 수
+const TRC = new Array(CAP);
 let snapAcc = 0;
 let starfieldOn = true;
 let showLabels = false;
@@ -412,23 +414,7 @@ function bounceBodies(i, j, nx, ny, d, e) {
   }
 }
 
-function remapSnaps(oldN) {
-  for (let s = 0; s < SNAPS.length; s++) {
-    const sn = SNAPS[s];
-    if (sn.id.length !== oldN) continue;
-    const p = new Float32Array(N * 2), id = new Int32Array(N);
-    for (let i = 0; i < oldN; i++) {
-      const k = REMAP[i];
-      if (k < 0) continue;
-      p[k * 2] = sn.p[i * 2]; p[k * 2 + 1] = sn.p[i * 2 + 1];
-      id[k] = sn.id[i];
-    }
-    SNAPS[s] = { p, id };
-  }
-}
-
 function compact() {
-  const oldN = N;
   let k = 0;
   for (let i = 0; i < N; i++) REMAP[i] = -1;
   for (let i = 0; i < N; i++) {
@@ -451,7 +437,6 @@ function compact() {
     followIdx = REMAP[followIdx];
     if (followIdx < 0) updateFollowChip();
   }
-  if (SNAPS.length && N !== oldN) remapSnaps(oldN);
 }
 
 function collide() {
@@ -509,7 +494,7 @@ function updateOrbiters(dt) {
 /* ───────────────────────── 샘플 생성 ───────────────────────── */
 function clearAll() {
   N = 0; simTime = 0; flashes.length = 0; accelValid = false; NAMES.fill(''); BH.fill(0); CM.fill(0); ORBITERS.length = 0;
-  SNAPS.length = 0; snapAcc = 0;
+  TRAILS.clear(); snapAcc = 0;
   timeUnit = 's'; params.soft = 7; preferredFit = null;
   followIdx = -1;
   if (document.getElementById('followChip')) updateFollowChip();
@@ -1171,23 +1156,28 @@ function render() {
   }
 
   lctx.clearRect(0, 0, W, H);
-  if (longTrail && SNAPS.length > 1) {
-    const stepS = N > 700 ? 2 : 1;
+  if (longTrail && N > 0) {
+    const keep = N > 700 ? 110 : MAXP;
     const base = N > 200 ? 0.30 : 0.48;
-    const STEPS = 6, L = SNAPS.length;
+    const STEPS = 6;
+    for (let i = 0; i < N; i++) TRC[i] = TRAILS.get(ID[i]) || null;
     for (let st = 0; st < STEPS; st++) {
-      const s0 = Math.max(0, Math.floor(L * st / STEPS) - 1);
-      const s1 = Math.floor(L * (st + 1) / STEPS);
-      if (s1 - s0 < 2) continue;
       const alpha = base * Math.pow((st + 1) / STEPS, 2.2);   // 오래된 조각일수록 거의 투명
       lctx.beginPath();
       for (let i = 0; i < N; i++) {
+        const t = TRC[i];
+        if (!t || t.n < 2) continue;
+        const n = t.n < keep ? t.n : keep;
+        let a = Math.floor(n * st / STEPS);
+        if (st) a -= 1;
+        if (a < 0) a = 0;
+        const b = Math.floor(n * (st + 1) / STEPS);
+        if (b - a < 2) continue;
         let started = false;
-        const k = i * 2;
-        for (let s = s0; s < s1; s += stepS) {
-          const sn = SNAPS[s];
-          if (k + 1 >= sn.p.length || sn.id[i] !== ID[i]) { started = false; continue; }
-          const hx = sn.p[k] * z + ox, hy = sn.p[k + 1] * z + oy;
+        for (let k = a; k < b; k++) {
+          let idx = t.head - n + k;
+          if (idx < 0) idx += MAXP;
+          const hx = t.buf[idx * 2] * z + ox, hy = t.buf[idx * 2 + 1] * z + oy;
           if (started) lctx.lineTo(hx, hy); else { lctx.moveTo(hx, hy); started = true; }
         }
       }
@@ -1317,14 +1307,22 @@ function frame(now) {
     for (let i = 0; i < sub; i++) stepOnce(dt);
     physMsAvg = physMsAvg * 0.85 + (performance.now() - p0) * 0.15;
     if (longTrail && N > 0 && N <= 2600) {
-      const heavy = N > 700;
       snapAcc += dtReal;
-      if (snapAcc >= (heavy ? 0.6 : 0.35)) {
+      if (snapAcc >= (N > 700 ? 0.6 : 0.35)) {
         snapAcc = 0;
-        const p = new Float32Array(N * 2), id = new Int32Array(N);
-        for (let i = 0; i < N; i++) { p[i * 2] = X[i]; p[i * 2 + 1] = Y[i]; id[i] = ID[i]; }
-        SNAPS.push({ p, id });
-        if (SNAPS.length > (heavy ? 110 : 170)) SNAPS.shift();
+        for (let i = 0; i < N; i++) {
+          const id = ID[i];
+          let t = TRAILS.get(id);
+          if (!t) { t = { buf: new Float32Array(MAXP * 2), n: 0, head: 0 }; TRAILS.set(id, t); }
+          t.buf[t.head * 2] = X[i]; t.buf[t.head * 2 + 1] = Y[i];
+          t.head = (t.head + 1) % MAXP;
+          if (t.n < MAXP) t.n++;
+        }
+        if (TRAILS.size > N + 20) {
+          const live = new Set();
+          for (let i = 0; i < N; i++) live.add(ID[i]);
+          for (const key of TRAILS.keys()) if (!live.has(key)) TRAILS.delete(key);
+        }
       }
     }
   }
@@ -1490,7 +1488,7 @@ $('cycleChk').addEventListener('change', e => {
 });
 $('longChk').addEventListener('change', e => {
   longTrail = e.target.checked;
-  if (!longTrail) SNAPS.length = 0;
+  if (!longTrail) TRAILS.clear();
 });
 function togglePanel() {
   hidePresetHint();
