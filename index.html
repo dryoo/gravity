@@ -203,6 +203,7 @@
         <option value="solar">태양계</option>
         <option value="real">태양계 (실제 비율)</option>
         <option value="binary">쌍성계</option>
+        <option value="three">삼체 · 8자 궤도</option>
         <option value="disk">원시 행성 원반</option>
         <option value="bhdisk">블랙홀 · 강착 원반</option>
       </select>
@@ -619,6 +620,24 @@ function genBinary() {
   afterGenerate();
 }
 
+function genThreeBody() {
+  clearAll();
+  params.G = 2.0; params.rest = 1.0; params.soft = 1.0; baseDt = 0.05;
+  setSliders();
+  // 8자 궤도 해 (Chenciner–Montgomery): G=1, m=1, L=1 기준 초기값
+  const L = 70, M = 10719;
+  const vs = Math.sqrt(params.G * M / L);
+  const pos = [[0.97000436, -0.24308753], [-0.97000436, 0.24308753], [0, 0]];
+  const vel = [[0.466203685, 0.43236573], [0.466203685, 0.43236573], [-0.93240737, -0.86473146]];
+  const hues = [0.02, 0.55, 0.33];
+  for (let i = 0; i < 3; i++) {
+    addBody(pos[i][0] * L, pos[i][1] * L, vel[i][0] * vs, vel[i][1] * vs,
+            4.2, hues[i], 1, M, '삼체 ' + String.fromCharCode(65 + i));
+  }
+  timeUnit = 's';
+  afterGenerate(105);
+}
+
 function genBlackHoleDisk() {
   clearAll();
   params.G = 2.0; params.rest = 1.0; baseDt = 0.045;   // 원반이 오래 유지되도록 완전 탄성
@@ -681,6 +700,7 @@ const generators = {
   solar: genSolar,
   real: genReal,
   binary: genBinary,
+  three: genThreeBody,
   disk: genDisk,
   bhdisk: genBlackHoleDisk
 };
@@ -1234,6 +1254,7 @@ const PRESET_INFO = {
   earthmoon: ['지구 · 달', '지구와 달, 그리고 주변을 도는 작은 파편들이에요. 달은 약 420거리에서 지구를 안정적으로 공전해요.'],
   solar: ['태양계', '태양과 8개 행성을 화면에 맞게 축소한 모형이에요. 질량과 속도는 실제 비율이 아니라 보기 좋게 조정한 값이에요.'],
   real: ['태양계 (실제 비율)', '실제 장반경과 질량 비율을 쓴 태양계예요. 1 시뮬초가 1일이라 수성은 88초, 지구는 365초에 한 바퀴 돌아요. 휠로 확대하면 달과 목성의 위성들도 볼 수 있어요.'],
+  three: ['삼체 · 8자 궤도', '같은 질량의 별 세 개가 하나의 8자 궤도를 함께 도는 삼체 문제의 해예요. 약 25초에 한 바퀴 돌고, 서로를 스치며 계속 같은 모양을 그려요.'],
   binary: ['쌍성계', '같은 무게의 두 항성이 서로를 도는 쌍성계에 먼지 원반을 더한 장면이에요.'],
   disk: ['원시 행성 원반', '중심핵 주위의 원시 행성 원반이에요. 입자들이 원궤도를 돌며 천천히 뭉쳐요.'],
   bhdisk: ['블랙홀 · 강착 원반', '가운데 블랙홀과 그 둘레의 강착 원반이에요. 지평선에 닿는 입자는 흡수되고, 원반은 탄성 1.0이라 오래 유지돼요.']
