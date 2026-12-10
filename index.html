@@ -20,6 +20,7 @@
   }
   canvas{position:fixed;inset:0;display:block}
   #bg{z-index:0}
+  #lt{z-index:0;pointer-events:none}
   #cv{z-index:1}
   #fx{z-index:2;pointer-events:none}
   #top{
@@ -172,6 +173,7 @@
 </head>
 <body>
 <canvas id="bg"></canvas>
+<canvas id="lt"></canvas>
 <canvas id="cv"></canvas>
 <canvas id="fx"></canvas>
 
@@ -272,6 +274,8 @@ const AL = new Uint8Array(CAP);
 const NAMES = new Array(CAP).fill('');
 const BH = new Uint8Array(CAP);
 const CM = new Uint8Array(CAP);   // 혜성 표시
+const ID = new Int32Array(CAP);   // 천체 고유 번호 (병합 후에도 유지)
+let nextBodyId = 1;
 const ORBITERS = [];        // 행성에 고정된 위성 궤도
 const REMAP = new Int32Array(CAP);
 let N = 0;
@@ -304,6 +308,8 @@ const bg  = document.getElementById('bg');
 const bctx = bg.getContext('2d');
 const fx  = document.getElementById('fx');
 const fctx = fx.getContext('2d');
+const lt  = document.getElementById('lt');
+const lctx = lt.getContext('2d');
 let W = 0, H = 0, DPR = 1;
 
 const cam = { x: 0, y: 0, z: 1 };
@@ -317,13 +323,15 @@ for (let i = 0; i < 420; i++) {
 function resize() {
   DPR = Math.min(2, window.devicePixelRatio || 1);
   W = window.innerWidth; H = window.innerHeight;
-  for (const c of [cv, bg, fx]) { c.width = Math.round(W * DPR); c.height = Math.round(H * DPR); }
+  for (const c of [cv, bg, fx, lt]) { c.width = Math.round(W * DPR); c.height = Math.round(H * DPR); }
   cv.style.width = W + 'px'; cv.style.height = H + 'px';
   bg.style.width = W + 'px'; bg.style.height = H + 'px';
   fx.style.width = W + 'px'; fx.style.height = H + 'px';
+  lt.style.width = W + 'px'; lt.style.height = H + 'px';
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   bctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   fctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  lctx.setTransform(DPR, 0, 0, DPR, 0, 0);
 }
 window.addEventListener('resize', () => { resize(); drawStars(true); placeHelp(); });
 
@@ -336,7 +344,7 @@ function addBody(x, y, vx, vy, r, hue, density, mass, name) {
   R[i] = r; HU[i] = hue === undefined ? 0.58 : hue;
   M[i] = (typeof mass === 'number') ? mass : (4 / 3) * Math.PI * r * r * r * density;
   NAMES[i] = name || ('객체 ' + (i + 1));
-  AX[i] = 0; AY[i] = 0; AL[i] = 1;
+  AX[i] = 0; AY[i] = 0; AL[i] = 1; ID[i] = nextBodyId++;
   return i;
 }
 
@@ -413,7 +421,7 @@ function compact() {
     if (k !== i) {
       X[k] = X[i]; Y[k] = Y[i]; VX[k] = VX[i]; VY[k] = VY[i];
       AX[k] = AX[i]; AY[k] = AY[i]; M[k] = M[i]; R[k] = R[i]; HU[k] = HU[i];
-      NAMES[k] = NAMES[i]; BH[k] = BH[i];
+      NAMES[k] = NAMES[i]; BH[k] = BH[i]; CM[k] = CM[i]; ID[k] = ID[i];
     }
     AL[k] = 1; k++;
   }
@@ -1145,22 +1153,23 @@ function render() {
     }
   }
 
+  lctx.clearRect(0, 0, W, H);
   if (longTrail && SNAPS.length > 1) {
     const stepS = N > 700 ? 2 : 1;
-    ctx.beginPath();
+    lctx.beginPath();
     for (let i = 0; i < N; i++) {
       let started = false;
       const k = i * 2;
       for (let s = 0; s < SNAPS.length; s += stepS) {
-        const d = SNAPS[s];
-        if (k + 1 >= d.length) { started = false; continue; }
-        const hx = d[k] * z + ox, hy = d[k + 1] * z + oy;
-        if (started) ctx.lineTo(hx, hy); else { ctx.moveTo(hx, hy); started = true; }
+        const sn = SNAPS[s];
+        if (k + 1 >= sn.p.length || sn.id[i] !== ID[i]) { started = false; continue; }
+        const hx = sn.p[k] * z + ox, hy = sn.p[k + 1] * z + oy;
+        if (started) lctx.lineTo(hx, hy); else { lctx.moveTo(hx, hy); started = true; }
       }
     }
-    ctx.strokeStyle = 'rgba(150,162,182,' + (N > 200 ? 0.22 : 0.40) + ')';
-    ctx.lineWidth = 1;
-    ctx.stroke();
+    lctx.strokeStyle = 'rgba(150,162,182,' + (N > 200 ? 0.28 : 0.45) + ')';
+    lctx.lineWidth = 1;
+    lctx.stroke();
   }
 
   fctx.clearRect(0, 0, W, H);
@@ -1287,9 +1296,9 @@ function frame(now) {
       snapAcc += dtReal;
       if (snapAcc >= (heavy ? 0.6 : 0.35)) {
         snapAcc = 0;
-        const d = new Float32Array(N * 2);
-        for (let i = 0; i < N; i++) { d[i * 2] = X[i]; d[i * 2 + 1] = Y[i]; }
-        SNAPS.push(d);
+        const p = new Float32Array(N * 2), id = new Int32Array(N);
+        for (let i = 0; i < N; i++) { p[i * 2] = X[i]; p[i * 2 + 1] = Y[i]; id[i] = ID[i]; }
+        SNAPS.push({ p, id });
         if (SNAPS.length > (heavy ? 110 : 170)) SNAPS.shift();
       }
     }
