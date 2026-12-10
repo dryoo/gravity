@@ -1,373 +1,1523 @@
 <!DOCTYPE html>
-<html>
-
+<html lang="ko">
 <head>
-
-    <meta charset="UTF-8" />
-    <title>천체 중력 모델</title>
-    <style>
-        html,
-        body {
-            margin: 0;
-            padding: 0;
-            overflow: hidden;
-        }
-
-        #option {
-            position: fixed;
-            bottom: 0;
-            padding: 1rem;
-            background-color: rgba(128, 127, 128, 0.7);
-            border-radius: 1rem;
-        }
-    </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#05070e">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>우주 먼지 · 중력 시뮬레이션</title>
+<style>
+  :root{
+    --bg:#05070e; --fg:#dbe7ff; --line:rgba(120,170,255,.18);
+    --panel:rgba(11,17,30,.80); --accent:#79c2ff;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{
+    margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--fg);
+    font-family:-apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo','Malgun Gothic',system-ui,sans-serif;
+    -webkit-user-select:none;user-select:none;touch-action:none;
+  }
+  canvas{position:fixed;inset:0;display:block}
+  #bg{z-index:0}
+  #cv{z-index:1}
+  #top{
+    position:fixed;top:0;left:0;right:0;z-index:3;display:flex;justify-content:space-between;
+    align-items:flex-start;padding:11px 14px;pointer-events:none;text-shadow:0 1px 8px #000;
+  }
+  #title{font-weight:800;font-size:15px;letter-spacing:.3px}
+  #title small{opacity:.5;font-weight:400;margin-left:7px;font-size:11px;letter-spacing:0}
+  #stats{opacity:.65;font-size:12px;font-variant-numeric:tabular-nums;text-align:right;line-height:1.5}
+  #panel{
+    position:fixed;z-index:3;left:12px;bottom:12px;width:340px;max-width:calc(100vw - 24px);
+    background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:9px 10px;
+    backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+    box-shadow:0 14px 44px rgba(0,0,0,.55);font-size:12px;
+  }
+  #panel.min .body{display:none}
+  .hd{display:flex;justify-content:space-between;align-items:center;padding:0 2px 2px;cursor:pointer}
+  .hd:hover b{opacity:.9}
+  .hd b{font-size:11px;letter-spacing:1px;opacity:.55;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:calc(100% - 34px)}
+  #panel.min .hd b{opacity:.85;letter-spacing:.2px;font-size:12px;color:#e2efff}
+  .hd button{background:none;border:0;color:var(--fg);opacity:.6;font-size:14px;padding:0 4px;cursor:pointer}
+  .row{display:flex;gap:6px;align-items:center;margin:6px 0}
+  .row:last-child{margin-bottom:1px}
+  button,select,.filebtn{
+    -webkit-appearance:none;appearance:none;background:rgba(38,55,86,.55);color:var(--fg);
+    border:1px solid rgba(120,170,255,.20);border-radius:9px;padding:7px 10px;font-size:12px;
+    font-family:inherit;cursor:pointer;transition:background .15s,border-color .15s;white-space:nowrap;
+  }
+  button:hover,select:hover,.filebtn:hover{background:rgba(58,84,128,.65);border-color:rgba(120,170,255,.4)}
+  button:active{transform:translateY(1px)}
+  button.on{background:rgba(90,160,255,.28);border-color:rgba(120,190,255,.65);color:#eaf5ff}
+  #btnPlay{min-width:82px}
+  .lbl{font-size:11px;opacity:.55;flex:none;letter-spacing:.5px}
+  .selwrap{position:relative;flex:1;display:flex;min-width:0}
+  .selwrap select{
+    width:100%;padding:8px 24px 8px 10px;appearance:none;-webkit-appearance:none;
+    border-color:rgba(120,190,255,.42);
+    background:linear-gradient(180deg,rgba(58,96,150,.62),rgba(28,44,74,.62));
+  }
+  .selwrap .chev{position:absolute;right:9px;top:50%;transform:translateY(-50%);
+    pointer-events:none;font-size:10px;opacity:.75}
+  select.pulse{animation:hintPulse 1.9s ease-in-out infinite}
+  @keyframes hintPulse{
+    0%,100%{box-shadow:0 0 0 0 rgba(120,200,255,0)}
+    50%{box-shadow:0 0 0 4px rgba(120,200,255,.20)}
+  }
+  #tip{
+    position:absolute;left:8px;right:8px;bottom:calc(100% + 8px);
+    background:rgba(30,50,84,.96);border:1px solid rgba(120,190,255,.38);border-radius:10px;
+    padding:8px 10px;font-size:11px;text-align:center;opacity:0;transform:translateY(5px);
+    transition:opacity .3s,transform .3s;pointer-events:none;box-shadow:0 8px 24px rgba(0,0,0,.45);
+    cursor:pointer;
+  }
+  #tip.show{opacity:1;transform:translateY(0);pointer-events:auto}
+  #hover{
+    position:fixed;left:0;top:0;z-index:6;pointer-events:none;
+    background:rgba(10,16,28,.94);border:1px solid rgba(120,190,255,.38);border-radius:8px;
+    padding:5px 9px;font-size:11px;line-height:1.35;white-space:nowrap;
+    box-shadow:0 6px 20px rgba(0,0,0,.55);opacity:0;transition:opacity .12s;
+    transform:translate(14px,-50%);
+  }
+  #followChip{
+    position:fixed;top:48px;left:50%;transform:translateX(-50%);z-index:4;
+    display:flex;align-items:center;gap:8px;padding:6px 8px 6px 12px;border-radius:999px;
+    background:rgba(12,18,32,.9);border:1px solid rgba(120,190,255,.4);
+    font-size:11.5px;color:#dbe9ff;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+    box-shadow:0 8px 24px rgba(0,0,0,.45);white-space:nowrap;
+  }
+  #followChip.hidden{display:none}
+  #followChip b{font-weight:600;color:#eaf5ff}
+  #followChip span{opacity:.5}
+  #followChip button{background:none;border:0;color:#9fc6ee;font-size:12px;padding:2px 4px;cursor:pointer}
+  #followChip button:hover{color:#fff}
+  #helpWrap{position:fixed;right:14px;bottom:14px;z-index:5;display:flex;flex-direction:column;align-items:flex-end}
+  #helpBtn{
+    width:34px;height:34px;padding:0;border-radius:50%;font-size:14px;font-weight:700;
+    background:rgba(12,18,32,.82);border:1px solid rgba(120,170,255,.38);color:#cfe6ff;
+    backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);cursor:pointer;line-height:1;
+  }
+  #helpBtn:hover,#helpBtn.on{background:rgba(60,100,160,.65);border-color:rgba(150,210,255,.75);
+    box-shadow:0 0 14px rgba(120,200,255,.35);color:#fff}
+  #helpPop{
+    position:absolute;right:0;bottom:46px;width:276px;max-width:calc(100vw - 28px);
+    background:rgba(12,18,32,.97);border:1px solid rgba(120,170,255,.32);border-radius:12px;
+    padding:11px 12px;font-size:11.5px;line-height:1.6;color:#cfe0f5;text-align:left;
+    box-shadow:0 12px 34px rgba(0,0,0,.55);opacity:0;transform:translateY(6px);
+    pointer-events:none;transition:opacity .18s,transform .18s;
+  }
+  #helpPop.on{opacity:1;transform:translateY(0)}
+  #helpPop b{display:block;margin-bottom:5px;font-size:12px;color:#eaf5ff;letter-spacing:.2px}
+  #hover.on{opacity:1}
+  #hover b{font-weight:600;color:#eaf5ff}
+  #hover span{display:block;font-size:10px;opacity:.55;margin-top:1px}
+  .filebtn{display:inline-flex;align-items:center;position:relative;overflow:hidden}
+  .filebtn input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%}
+  .sl{display:flex;align-items:center;gap:8px;margin:7px 0}
+  .sl label{width:30px;opacity:.62;font-size:11px;flex:none}
+  .sl output{width:44px;text-align:right;font-variant-numeric:tabular-nums;opacity:.85;font-size:11px;flex:none}
+  input[type=range]{
+    -webkit-appearance:none;appearance:none;flex:1;height:20px;background:none;margin:0;cursor:pointer;
+  }
+  input[type=range]::-webkit-slider-runnable-track{height:3px;border-radius:2px;background:rgba(130,170,230,.25)}
+  input[type=range]::-webkit-slider-thumb{
+    -webkit-appearance:none;width:13px;height:13px;border-radius:50%;background:#8fd0ff;margin-top:-5px;
+    box-shadow:0 0 8px rgba(120,200,255,.7);
+  }
+  input[type=range]::-moz-range-track{height:3px;border-radius:2px;background:rgba(130,170,230,.25)}
+  input[type=range]::-moz-range-thumb{width:13px;height:13px;border:0;border-radius:50%;background:#8fd0ff}
+  .chk{display:flex;align-items:center;gap:5px;opacity:.8;font-size:11px;cursor:pointer;padding:0 2px}
+  .chk input{accent-color:#79c2ff;width:13px;height:13px}
+  #modal{
+    position:fixed;inset:0;z-index:10;background:rgba(3,5,10,.66);display:flex;align-items:center;
+    justify-content:center;padding:18px;backdrop-filter:blur(3px);
+  }
+  #modal.hidden{display:none}
+  .card{
+    width:100%;max-width:400px;max-height:76vh;overflow:auto;background:#0c1322;border:1px solid var(--line);
+    border-radius:16px;padding:14px;box-shadow:0 20px 60px #000;
+  }
+  .card h3{margin:0 0 10px;font-size:14px}
+  .card input[type=text]{
+    width:100%;background:rgba(38,55,86,.5);border:1px solid var(--line);border-radius:9px;
+    color:var(--fg);padding:8px 10px;font-size:12px;font-family:inherit;margin-bottom:7px;
+  }
+  .slot{
+    display:flex;align-items:center;gap:8px;padding:8px;border-radius:10px;
+    background:rgba(30,44,70,.4);margin-bottom:5px;font-size:12px;
+  }
+  .slot .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
+  .slot .meta{font-size:10px;opacity:.5;flex:none}
+  .slot .del{background:none;border:0;color:#ff9a9a;opacity:.7;padding:2px 4px;cursor:pointer}
+  #homeBtn{
+    margin-left:10px;display:inline-flex;align-items:center;gap:3px;vertical-align:2px;
+    pointer-events:auto;text-decoration:none;font-size:10.5px;font-weight:600;letter-spacing:0;
+    color:#cfe6ff;background:rgba(38,55,86,.55);border:1px solid rgba(120,170,255,.28);
+    padding:4px 9px;border-radius:999px;text-shadow:none;white-space:nowrap;
+    transition:background .15s,border-color .15s,color .15s;
+  }
+  #homeBtn:hover{background:rgba(60,100,160,.72);border-color:rgba(150,210,255,.7);color:#fff}
+  .hint{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);z-index:2;
+    font-size:11px;opacity:.28;pointer-events:none;white-space:nowrap}
+  @media (max-width:520px){
+    #panel{width:calc(100vw - 24px);padding:8px}
+    .hint{display:none}
+    #stats{font-size:11px}
+    #title small{display:none}
+    #homeBtn{margin-left:7px;padding:3px 7px;font-size:10px}
+  }
+</style>
 </head>
-
 <body>
-    <canvas id="canvas"></canvas>
-    <div id="option">
-        <input type="checkbox" id="btnWrapAround" name="WrapAround">
-        <label for="btnWrapAround">Wrap Around</label>
-        <input type="checkbox" id="btnBlob" name="Blob">
-        <label for="btnBlob">Blob / Circle</label>
-        <input type="button" id="btnZoomOut" value="Zoom Out">
+<canvas id="bg"></canvas>
+<canvas id="cv"></canvas>
 
+<div id="top">
+  <div id="title">🌌 우주 먼지<small>중력 시뮬레이터</small><a id="homeBtn" href="https://vaslor.kr/" title="vaslor.kr 홈으로">← vaslor.kr</a></div>
+  <div id="stats">
+    <div><span id="cnt">0</span> 개체 · <span id="fps">60</span> fps</div>
+    <div><span id="simt">0</span> <span id="tunit">s</span> · <span id="phys">0.0</span> ms</div>
+  </div>
+</div>
+
+<div id="panel">
+  <div class="hd"><b id="hdTitle">CONTROL</b><button id="btnMin">▾</button></div>
+  <div class="body">
+    <div class="row">
+      <button id="btnPlay">⏸ 정지</button>
+      <button id="btnStep">＋1스텝</button>
+      <button id="btnFit">화면 맞춤</button>
+      <button id="btnNew">새로</button>
     </div>
+    <div class="sl"><label>시간</label><input id="speed" type="range" min="0" max="100" value="50"><output id="speedv">1.0×</output></div>
+    <div class="sl"><label>탄성</label><input id="rest" type="range" min="0" max="100" value="20"><output id="restv">0.20</output></div>
+    <div class="sl"><label>중력</label><input id="grav" type="range" min="10" max="400" value="200"><output id="gravv">2.0</output></div>
+    <div class="row">
+      <span class="lbl">샘플</span>
+      <div class="selwrap">
+      <select id="preset" class="pulse">
+        <option value="dust200">랜덤 소행성 200</option>
+        <option value="dust1000">랜덤 소행성 1000</option>
+        <option value="earthmoon">지구 · 달</option>
+        <option value="solar">태양계</option>
+        <option value="real">태양계 (실제 비율)</option>
+        <option value="binary">쌍성계</option>
+        <option value="disk">원시 행성 원반</option>
+        <option value="bhdisk">블랙홀 · 강착 원반</option>
+      </select>
+      <span class="chev">▼</span>
+      </div>
+      <button id="btnGen">생성</button>
+    </div>
+    <div class="row">
+      <button id="btnSave">임시저장</button>
+      <button id="btnLoad">불러오기</button>
+      <button id="btnExport">파일저장</button>
+      <label class="filebtn">파일불러오기<input id="fileIn" type="file" accept=".json,application/json"></label>
+    </div>
+    <div class="row" style="justify-content:space-between">
+      <label class="chk"><input id="trail" type="checkbox" checked>궤적</label>
+      <label class="chk"><input id="labels" type="checkbox">질량</label>
+      <label class="chk"><input id="mergeAll" type="checkbox">항상 병합</label>
+      <label class="chk"><input id="starsChk" type="checkbox" checked>별무리</label>
+    </div>
+  </div>
+  <div id="tip">여기를 눌러 샘플을 골라보세요 ▼</div>
+</div>
 
-    <script>
-        const canvas = document.getElementById('canvas');
-        const ctx = canvas.getContext('2d');
-        let wrapAround = false;
+<div id="hover"><b></b><span></span></div>
 
-        let center = true;
-        let blob = true;
-        let objects = [];
-        let numObjects = 100;
-        let time = 0;
-        let totalMass = 0;
-        let cx = 0;
-        let cy = 0;
+<div id="followChip" class="hidden"><b></b><span>추적 중</span><button id="followClear" aria-label="추적 해제">✕</button></div>
 
+<div id="helpWrap">
+  <button id="helpBtn" aria-label="샘플 설명">?</button>
+  <div id="helpPop"><b></b><span></span></div>
+</div>
 
-        function moveCenter(tx, ty) {
-            for (let i = 0; i < numObjects; i++) {
-                const obj = objects[i];
-                obj.x += tx;
-                obj.y += ty;
-            }
+<div class="hint">클릭 = 추적 · 드래그 이동 · 휠/핀치 확대 · 우클릭 길게 = 생성 · Shift+우클릭 = 블랙홀 · Space 정지</div>
+
+<div id="modal" class="hidden">
+  <div class="card">
+    <h3 id="mTitle">임시저장</h3>
+    <input id="saveName" type="text" placeholder="저장 이름 (예: 태양계 1차)">
+    <div class="row" style="margin-top:0">
+      <button id="doSave" style="flex:1">현재 상태 저장</button>
+      <button id="closeModal">닫기</button>
+    </div>
+    <div id="slotList" style="margin-top:12px"></div>
+  </div>
+</div>
+
+<script>
+"use strict";
+/* ───────────────────────── 기본 설정 ───────────────────────── */
+const TAU = Math.PI * 2;
+const CAP = 12000;
+const X  = new Float64Array(CAP), Y  = new Float64Array(CAP);
+const VX = new Float64Array(CAP), VY = new Float64Array(CAP);
+const AX = new Float64Array(CAP), AY = new Float64Array(CAP);
+const M  = new Float64Array(CAP), R  = new Float64Array(CAP);
+const HU = new Float64Array(CAP);
+const AL = new Uint8Array(CAP);
+const NAMES = new Array(CAP).fill('');
+const BH = new Uint8Array(CAP);
+const ORBITERS = [];        // 행성에 고정된 위성 궤도
+const REMAP = new Int32Array(CAP);
+let N = 0;
+
+const params = { G: 2.0, rest: 0.20, soft: 7 };
+let timeScale = 1.0;
+let playing = true;
+let trails = true;
+let starfieldOn = true;
+let showLabels = false;
+let alwaysMerge = false;
+let simTime = 0;
+let accelValid = false;
+let presetName = 'dust200';
+let baseDt = 0.05;          // 프리셋별 기본 시간 간격
+let timeUnit = 's';         // 실제 비율 프리셋에서는 '일'
+let preferredFit = null;    // 저장/불러오기 때 되살릴 화면 반경
+let physMsAvg = 0;
+
+/* ───────────────────────── 캔버스 ───────────────────────── */
+const cv  = document.getElementById('cv');
+const ctx = cv.getContext('2d');
+const bg  = document.getElementById('bg');
+const bctx = bg.getContext('2d');
+let W = 0, H = 0, DPR = 1;
+
+const cam = { x: 0, y: 0, z: 1 };
+const camDefault = () => ({ x: 0, y: 0, z: 1 });
+
+const stars = [];
+for (let i = 0; i < 420; i++) {
+  stars.push({ x: Math.random(), y: Math.random(), r: 0.25 + Math.random() * 0.9, a: 0.15 + Math.random() * 0.65 });
+}
+
+function resize() {
+  DPR = Math.min(2, window.devicePixelRatio || 1);
+  W = window.innerWidth; H = window.innerHeight;
+  for (const c of [cv, bg]) { c.width = Math.round(W * DPR); c.height = Math.round(H * DPR); }
+  cv.style.width = W + 'px'; cv.style.height = H + 'px';
+  bg.style.width = W + 'px'; bg.style.height = H + 'px';
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  bctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+}
+window.addEventListener('resize', () => { resize(); drawStars(true); placeHelp(); });
+
+/* ───────────────────────── 물리 ───────────────────────── */
+function addBody(x, y, vx, vy, r, hue, density, mass, name) {
+  if (N >= CAP) return -1;
+  density = density === undefined ? 1 : density;
+  const i = N++;
+  X[i] = x; Y[i] = y; VX[i] = vx; VY[i] = vy;
+  R[i] = r; HU[i] = hue === undefined ? 0.58 : hue;
+  M[i] = (typeof mass === 'number') ? mass : (4 / 3) * Math.PI * r * r * r * density;
+  NAMES[i] = name || ('객체 ' + (i + 1));
+  AX[i] = 0; AY[i] = 0; AL[i] = 1;
+  return i;
+}
+
+function computeAccel() {
+  const n = N, G = params.G, eps2 = params.soft * params.soft;
+  for (let i = 0; i < n; i++) { AX[i] = 0; AY[i] = 0; }
+  for (let i = 0; i < n; i++) {
+    const xi = X[i], yi = Y[i], mi = M[i];
+    let ax = 0, ay = 0;
+    for (let j = i + 1; j < n; j++) {
+      const dx = X[j] - xi, dy = Y[j] - yi;
+      const d2 = dx * dx + dy * dy + eps2;
+      const inv = 1 / Math.sqrt(d2);
+      const inv3 = inv * inv * inv * G;
+      const fj = inv3 * M[j];
+      ax += dx * fj; ay += dy * fj;
+      AX[j] -= dx * inv3 * mi;
+      AY[j] -= dy * inv3 * mi;
+    }
+    AX[i] += ax; AY[i] += ay;
+  }
+  accelValid = true;
+}
+
+const flashes = [];
+
+function mergeBodies(i, j) {
+  const mi = M[i], mj = M[j], m = mi + mj;
+  const keepName = mi >= mj ? NAMES[i] : NAMES[j];
+  X[i] = (X[i] * mi + X[j] * mj) / m;
+  Y[i] = (Y[i] * mi + Y[j] * mj) / m;
+  VX[i] = (VX[i] * mi + VX[j] * mj) / m;
+  VY[i] = (VY[i] * mi + VY[j] * mj) / m;
+  R[i] = Math.cbrt(R[i] * R[i] * R[i] + R[j] * R[j] * R[j]);
+  HU[i] = (HU[i] * mi + HU[j] * mj) / m;
+  NAMES[i] = keepName;
+  M[i] = m;
+  AL[j] = 0;
+  if (flashes.length < 120) flashes.push({ x: X[i], y: Y[i], r: R[i], t: 0, hue: HU[i] });
+}
+
+function absorbBody(keep, eat) {
+  const mk = M[keep], me = M[eat], m = mk + me;
+  VX[keep] = (VX[keep] * mk + VX[eat] * me) / m;
+  VY[keep] = (VY[keep] * mk + VY[eat] * me) / m;
+  M[keep] = m;
+  AL[eat] = 0;
+}
+
+function bounceBodies(i, j, nx, ny, d, e) {
+  const invI = 1 / M[i], invJ = 1 / M[j], invSum = invI + invJ;
+  const overlap = (R[i] + R[j]) - d;
+  if (overlap > 0) {
+    X[i] -= nx * overlap * (invI / invSum);
+    Y[i] -= ny * overlap * (invI / invSum);
+    X[j] += nx * overlap * (invJ / invSum);
+    Y[j] += ny * overlap * (invJ / invSum);
+  }
+  const rvx = VX[j] - VX[i], rvy = VY[j] - VY[i];
+  const vn = rvx * nx + rvy * ny;
+  if (vn < 0) {
+    const imp = -(1 + e) * vn / invSum;
+    VX[i] -= imp * nx * invI; VY[i] -= imp * ny * invI;
+    VX[j] += imp * nx * invJ; VY[j] += imp * ny * invJ;
+  }
+}
+
+function compact() {
+  let k = 0;
+  for (let i = 0; i < N; i++) REMAP[i] = -1;
+  for (let i = 0; i < N; i++) {
+    if (!AL[i]) continue;
+    REMAP[i] = k;
+    if (k !== i) {
+      X[k] = X[i]; Y[k] = Y[i]; VX[k] = VX[i]; VY[k] = VY[i];
+      AX[k] = AX[i]; AY[k] = AY[i]; M[k] = M[i]; R[k] = R[i]; HU[k] = HU[i];
+      NAMES[k] = NAMES[i]; BH[k] = BH[i];
+    }
+    AL[k] = 1; k++;
+  }
+  N = k;
+  for (let m = ORBITERS.length - 1; m >= 0; m--) {
+    const o = ORBITERS[m];
+    o.i = REMAP[o.i]; o.host = REMAP[o.host];
+    if (o.i < 0 || o.host < 0) ORBITERS.splice(m, 1);
+  }
+  if (followIdx >= 0) {
+    followIdx = REMAP[followIdx];
+    if (followIdx < 0) updateFollowChip();
+  }
+}
+
+function collide() {
+  const n = N, e = params.rest;
+  let merged = 0;
+  for (let i = 0; i < n; i++) {
+    if (!AL[i]) continue;
+    for (let j = i + 1; j < n; j++) {
+      if (!AL[j]) continue;
+      const dx = X[j] - X[i], dy = Y[j] - Y[i];
+      const rr = (R[i] + R[j]) * 1.02;
+      const d2 = dx * dx + dy * dy;
+      if (d2 > rr * rr) continue;
+      const d = Math.sqrt(d2);
+      if (BH[i] || BH[j]) {
+        const keep = (BH[i] && BH[j]) ? (M[i] >= M[j] ? i : j) : (BH[i] ? i : j);
+        absorbBody(keep, keep === i ? j : i);
+        merged++;
+        continue;
+      }
+      const merge = alwaysMerge || (e <= 0.001) || (Math.random() < (1 - e));
+      if (merge) { mergeBodies(i, j); merged++; }
+      else if (d > 1e-9) {
+        bounceBodies(i, j, dx / d, dy / d, d, e);
+      }
+    }
+  }
+  if (merged) { compact(); computeAccel(); }
+}
+
+function stepOnce(dt) {
+  if (!accelValid) computeAccel();
+  const n = N;
+  for (let i = 0; i < n; i++) { VX[i] += AX[i] * dt * 0.5; VY[i] += AY[i] * dt * 0.5; }
+  for (let i = 0; i < n; i++) { X[i] += VX[i] * dt; Y[i] += VY[i] * dt; }
+  computeAccel();
+  for (let i = 0; i < n; i++) { VX[i] += AX[i] * dt * 0.5; VY[i] += AY[i] * dt * 0.5; }
+  collide();
+  updateOrbiters(dt);
+  simTime += dt;
+}
+
+function updateOrbiters(dt) {
+  for (const o of ORBITERS) {
+    if (o.i >= N || o.host >= N) continue;
+    o.ang += o.omega * dt;
+    const c = Math.cos(o.ang), s = Math.sin(o.ang);
+    X[o.i] = X[o.host] + c * o.dist;
+    Y[o.i] = Y[o.host] + s * o.dist;
+    VX[o.i] = VX[o.host] - s * o.dist * o.omega;
+    VY[o.i] = VY[o.host] + c * o.dist * o.omega;
+  }
+}
+
+/* ───────────────────────── 샘플 생성 ───────────────────────── */
+function clearAll() {
+  N = 0; simTime = 0; flashes.length = 0; accelValid = false; NAMES.fill(''); BH.fill(0); ORBITERS.length = 0;
+  timeUnit = 's'; params.soft = 7; preferredFit = null;
+  followIdx = -1;
+  if (document.getElementById('followChip')) updateFollowChip();
+  if (typeof ctx !== 'undefined') ctx.clearRect(0, 0, W, H);
+}
+
+function genDust(count) {
+  clearAll();
+  params.G = 2.0; params.rest = 0.20; baseDt = 0.05;
+  setSliders();
+  const Rmax = count >= 800 ? 1250 : 950;
+  for (let i = 0; i < count; i++) {
+    const a = Math.random() * TAU;
+    const rr = Math.sqrt(Math.random()) * Rmax;
+    const x = Math.cos(a) * rr;
+    const y = Math.sin(a) * rr * 0.62;
+    const rad = 1.4 + Math.pow(Math.random(), 1.7) * 5.4;
+    const swirl = 0.0035 * (1 + Math.random() * 0.5);
+    const vx = -y * swirl + (Math.random() - 0.5) * 0.9;
+    const vy =  x * swirl + (Math.random() - 0.5) * 0.9;
+    const warm = Math.random() < 0.25;
+    addBody(x, y, vx, vy, rad, warm ? 0.06 + Math.random() * 0.06 : 0.52 + Math.random() * 0.14,
+            1, undefined, '소행성 ' + (i + 1));
+  }
+  afterGenerate();
+}
+
+function genEarthMoon() {
+  clearAll();
+  params.G = 2.0; params.rest = 0.25; baseDt = 0.03;
+  setSliders();
+  const earthM = (4 / 3) * Math.PI * Math.pow(40, 3);
+  addBody(0, 0, 0, 0, 40, 0.58, 1, undefined, '지구');
+  const dist = 420;
+  const v = Math.sqrt(params.G * (earthM + 7000) / dist);
+  addBody(dist, 0, 0, v, 13, 0.62, 1, undefined, '달');
+  for (let i = 0; i < 45; i++) {
+    const a = Math.random() * TAU;
+    const rr = 520 + Math.random() * 520;
+    const vv = Math.sqrt(params.G * earthM / rr) * (0.97 + Math.random() * 0.06);
+    addBody(Math.cos(a) * rr, Math.sin(a) * rr, -Math.sin(a) * vv, Math.cos(a) * vv,
+      1.2 + Math.random() * 2.2, 0.5 + Math.random() * 0.1, 1, undefined, '파편 ' + (i + 1));
+  }
+  afterGenerate();
+}
+
+function genSolar() {
+  clearAll();
+  params.G = 0.5; params.rest = 0.1; baseDt = 0.022;
+  setSliders();
+  const sunR = 38;
+  const sunM = (4 / 3) * Math.PI * Math.pow(sunR, 3);
+  addBody(0, 0, 0, 0, sunR, 0.11, 1, undefined, '태양');
+  const defs = [
+    [120,  5.0, 0.09, '수성'], [170,  6.5, 0.14, '금성'], [240,  8.0, 0.58, '지구'],
+    [320,  6.0, 0.03, '화성'], [430, 16.0, 0.09, '목성'], [540, 13.0, 0.12, '토성'],
+    [650, 10.0, 0.55, '천왕성'], [760,  9.5, 0.62, '해왕성']
+  ];
+  for (const [d, rad, hue, nm] of defs) {
+    const v = Math.sqrt(params.G * sunM / d);
+    const a = Math.random() * TAU;
+    addBody(Math.cos(a) * d, Math.sin(a) * d, -Math.sin(a) * v, Math.cos(a) * v, rad, hue, 1, undefined, nm);
+  }
+  for (let i = 0; i < 90; i++) {
+    const d = 480 + Math.random() * 300;
+    const a = Math.random() * TAU;
+    const v = Math.sqrt(params.G * sunM / d);
+    addBody(Math.cos(a) * d, Math.sin(a) * d, -Math.sin(a) * v, Math.cos(a) * v,
+      0.9 + Math.random() * 1.8, 0.55 + Math.random() * 0.1, 1, undefined, '소행성 ' + (i + 1));
+  }
+  afterGenerate();
+}
+
+function genReal() {
+  clearAll();
+  const AU = 100;                 // 1 AU = 100 px
+  const MsunSim = 150;            // 태양 질량 (시뮬 단위)
+  const MsunKg = 1.98892e30;
+  const vEarth = TAU * AU / 365.256;            // 지구 공전 속도 (px / sim초)
+  params.G = vEarth * vEarth * AU / MsunSim;    // 지구 궤도에서 G 역산
+  params.rest = 0.10;
+  params.soft = 0.5;              // 실제 비율에서는 중력 평활화를 최소로
+  baseDt = 1 / 60;                // 1 sim초 = 1일
+  timeUnit = '일';
+  setSliders();
+
+  addBody(0, 0, 0, 0, 8, 0.11, 1, MsunSim, '태양');   // 태양 (질량만 실제 비율)
+  // 장반경 AU, 실제 질량 kg, 표시 반지름 px, 색상
+  const planets = [
+    [ 0.38710, 3.3011e23, 1.2, 0.09, '수성'],
+    [ 0.72333, 4.8675e24, 2.0, 0.13, '금성'],
+    [ 1.00000, 5.9724e24, 2.1, 0.58, '지구'],
+    [ 1.52368, 6.4171e23, 1.5, 0.03, '화성'],
+    [ 5.20260, 1.8982e27, 5.6, 0.09, '목성'],
+    [ 9.55491, 5.6834e26, 4.8, 0.12, '토성'],
+    [19.21840, 8.6810e25, 3.2, 0.55, '천왕성'],
+    [30.11040, 1.0241e26, 3.1, 0.62, '해왕성']
+  ];
+  const hostIdx = {};
+  for (const [a, mkg, rv, hue, nm] of planets) {
+    const r = a * AU;
+    const m = MsunSim * mkg / MsunKg;
+    const v = Math.sqrt(params.G * MsunSim / r);
+    const ang = Math.random() * TAU;
+    hostIdx[nm] = addBody(Math.cos(ang) * r, Math.sin(ang) * r,
+            -Math.sin(ang) * v, Math.cos(ang) * v, rv, hue, 1, m, nm);
+  }
+  addMoonsReal(hostIdx, MsunSim, MsunKg);
+  preferredFit = 180;             // 처음엔 내행성(1.8 AU)까지만 보여줌
+  afterGenerate(preferredFit);
+}
+
+function addMoonsReal(hostIdx, MsunSim, MsunKg) {
+  // 행성, 위성, 화면용 궤도반경(px), 실제 공전주기(일), 표시반지름, 색, 실제 질량(kg), 방향
+  const moons = [
+    ['지구',   '달',       5.5, 27.32, 1.00, 0.62, 7.342e22,  1],
+    ['목성',   '이오',    10.5,  1.769, 0.70, 0.10, 8.932e22,  1],
+    ['목성',   '유로파',  13.5,  3.551, 0.65, 0.55, 4.800e22,  1],
+    ['목성',   '가니메데', 17.5,  7.155, 0.90, 0.12, 1.482e23,  1],
+    ['목성',   '칼리스토', 22.0, 16.689, 0.85, 0.09, 1.076e23,  1],
+    ['토성',   '타이탄',  11.0, 15.945, 0.90, 0.13, 1.345e23,  1],
+    ['천왕성', '티타니아',  8.0,  8.706, 0.70, 0.58, 3.400e21,  1],
+    ['해왕성', '트리톤',   8.0,  5.877, 0.75, 0.55, 2.140e22, -1]
+  ];
+  for (const [hn, mn, dist, period, rad, hue, mkg, dir] of moons) {
+    const host = hostIdx[hn];
+    if (host === undefined) continue;
+    const ang = Math.random() * TAU;
+    const idx = addBody(X[host] + Math.cos(ang) * dist, Y[host] + Math.sin(ang) * dist,
+                        0, 0, rad, hue, 1, MsunSim * mkg / MsunKg, mn);
+    if (idx < 0) continue;
+    ORBITERS.push({ i: idx, host, dist, ang, omega: dir * TAU / period });
+  }
+}
+
+function genBinary() {
+  clearAll();
+  params.G = 2.0; params.rest = 0.15; baseDt = 0.05;
+  setSliders();
+  const rStar = 22, d = 190;
+  const m = (4 / 3) * Math.PI * Math.pow(rStar, 3);
+  const v = Math.sqrt(params.G * m / (2 * d));
+  addBody(-d / 2, 0, 0, -v, rStar, 0.09, 1, undefined, '항성 A');
+  addBody( d / 2, 0, 0,  v, rStar, 0.58, 1, undefined, '항성 B');
+  const mt = 2 * m;
+  for (let i = 0; i < 260; i++) {
+    const a = Math.random() * TAU;
+    const rr = 260 + Math.pow(Math.random(), 0.6) * 700;
+    const vv = Math.sqrt(params.G * mt / rr) * (0.97 + Math.random() * 0.06);
+    addBody(Math.cos(a) * rr, Math.sin(a) * rr, -Math.sin(a) * vv, Math.cos(a) * vv,
+      1.1 + Math.random() * 3.4, 0.5 + Math.random() * 0.14, 1, undefined, '먼지 ' + (i + 1));
+  }
+  afterGenerate();
+}
+
+function genBlackHoleDisk() {
+  clearAll();
+  params.G = 2.0; params.rest = 1.0; baseDt = 0.045;   // 원반이 오래 유지되도록 완전 탄성
+  params.soft = 1.0;
+  setSliders();
+
+  const Mbh = 22000;
+  const idx = addBody(0, 0, 0, 0, 20, 0.08, 1, Mbh, '중심 블랙홀');
+  if (idx >= 0) BH[idx] = 1;
+
+  // 안쪽 강착 원반
+  for (let i = 0; i < 200; i++) {
+    const rr = 130 + Math.pow(Math.random(), 0.85) * 230;
+    const a = Math.random() * TAU;
+    const v = Math.sqrt(params.G * Mbh / rr) * (0.97 + Math.random() * 0.06);
+    addBody(Math.cos(a) * rr, Math.sin(a) * rr, -Math.sin(a) * v, Math.cos(a) * v,
+      0.8 + Math.random() * 1.5, 0.05 + Math.random() * 0.09, 1, undefined, '원반 입자 ' + (i + 1));
+  }
+  // 바깥 원반
+  for (let i = 0; i < 110; i++) {
+    const rr = 430 + Math.pow(Math.random(), 0.7) * 270;
+    const a = Math.random() * TAU;
+    const v = Math.sqrt(params.G * Mbh / rr) * (0.97 + Math.random() * 0.06);
+    addBody(Math.cos(a) * rr, Math.sin(a) * rr, -Math.sin(a) * v, Math.cos(a) * v,
+      0.7 + Math.random() * 1.3, 0.5 + Math.random() * 0.12, 1, undefined, '원반 입자 ' + (201 + i));
+  }
+  // 공전하는 큰 천체
+  const stars = [[240, 4.5, 0.58], [500, 6.5, 0.12], [660, 5.0, 0.55]];
+  let sn = 1;
+  for (const [d, rad, hue] of stars) {
+    const a = Math.random() * TAU;
+    const v = Math.sqrt(params.G * Mbh / d);
+    addBody(Math.cos(a) * d, Math.sin(a) * d, -Math.sin(a) * v, Math.cos(a) * v,
+      rad, hue, 1, undefined, '항성 ' + (sn++));
+  }
+  afterGenerate();
+}
+
+function genDisk() {
+  clearAll();
+  params.G = 2.0; params.rest = 0.20; baseDt = 0.04;
+  setSliders();
+  const coreR = 38;
+  const coreM = (4 / 3) * Math.PI * Math.pow(coreR, 3);
+  addBody(0, 0, 0, 0, coreR, 0.08, 1, undefined, '원시핵');
+  for (let i = 0; i < 320; i++) {
+    const rr = 190 + Math.pow(Math.random(), 0.7) * 900;
+    const a = Math.random() * TAU;
+    const v = Math.sqrt(params.G * coreM / rr) * (0.96 + Math.random() * 0.08);
+    addBody(Math.cos(a) * rr, Math.sin(a) * rr, -Math.sin(a) * v, Math.cos(a) * v,
+      1.0 + Math.random() * 2.6, 0.55 + Math.random() * 0.12, 1, undefined, '원반 입자 ' + (i + 1));
+  }
+  afterGenerate();
+}
+
+const generators = {
+  dust200: () => genDust(200),
+  dust1000: () => genDust(1000),
+  earthmoon: genEarthMoon,
+  solar: genSolar,
+  real: genReal,
+  binary: genBinary,
+  disk: genDisk,
+  bhdisk: genBlackHoleDisk
+};
+
+function afterGenerate(fitRadius) {
+  accelValid = false;
+  computeAccel();
+  fitView(fitRadius);
+  updateStats(true);
+}
+
+/* ───────────────────────── 카메라 ───────────────────────── */
+function fitView(radius) {
+  if (!N) { cam.x = 0; cam.y = 0; cam.z = 1; return; }
+  const panelEl = document.getElementById('panel');
+  const pr = panelEl ? panelEl.getBoundingClientRect() : null;
+  const sideBySide = pr && pr.width < W * 0.72 && pr.height < H * 0.9;
+  const left = sideBySide ? pr.right + 10 : 0;
+  const availW = Math.max(120, W - left);
+  const cxScreen = left + availW / 2;
+
+  if (radius) {
+    const z = Math.min((availW * 0.92) / (2 * radius), (H * 0.84) / (2 * radius));
+    cam.z = Math.max(0.01, Math.min(6, z));
+    cam.x = -(cxScreen - W / 2) / cam.z;
+    cam.y = 0;
+    if (typeof ctx !== 'undefined') ctx.clearRect(0, 0, W, H);
+    return;
+  }
+
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (let i = 0; i < N; i++) {
+    if (X[i] - R[i] < minX) minX = X[i] - R[i];
+    if (X[i] + R[i] > maxX) maxX = X[i] + R[i];
+    if (Y[i] - R[i] < minY) minY = Y[i] - R[i];
+    if (Y[i] + R[i] > maxY) maxY = Y[i] + R[i];
+  }
+  const bw = Math.max(maxX - minX, 1), bh = Math.max(maxY - minY, 1);
+  const z = Math.min((availW * 0.92) / bw, (H * 0.84) / bh);
+  cam.z = Math.max(0.01, Math.min(6, z));
+  cam.x = (minX + maxX) / 2 - (cxScreen - W / 2) / cam.z;
+  cam.y = (minY + maxY) / 2;
+  if (typeof ctx !== 'undefined') ctx.clearRect(0, 0, W, H);
+}
+
+/* ───────────────────────── 입력 ───────────────────────── */
+const pointers = new Map();
+let lastPinch = 0;
+const hoverEl = document.getElementById('hover');
+const mouse = { x: 0, y: 0, on: false };
+let hoverIdx = -1;
+let tapTimer = 0;
+let charge = null;          // 우클릭 길게 눌러 만드는 천체
+let newSeq = 1;
+let bhSeq = 1;
+let shiftDown = false;
+
+cv.addEventListener('pointerdown', e => {
+  if (e.pointerType === 'mouse' && e.button === 2) {
+    e.preventDefault();
+    shiftDown = !!e.shiftKey;
+    const wx = cam.x + (e.clientX - W / 2) / cam.z;
+    const wy = cam.y + (e.clientY - H / 2) / cam.z;
+    charge = { x: wx, y: wy, sx: e.clientX, sy: e.clientY, t0: performance.now(), r: 2,
+               hue: 0.52 + Math.random() * 0.16, bh: !!e.shiftKey };
+    try { cv.setPointerCapture(e.pointerId); } catch (err) {}
+    return;
+  }
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
+  cv.setPointerCapture(e.pointerId);
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY });
+  if (pointers.size === 2) {
+    const [a, b] = [...pointers.values()];
+    lastPinch = Math.hypot(a.x - b.x, a.y - b.y);
+  }
+});
+cv.addEventListener('pointermove', e => {
+  const p = pointers.get(e.pointerId);
+  if (!p) return;
+  if (pointers.size === 1) {
+    if (followIdx >= 0) { followIdx = -1; updateFollowChip(); }
+    cam.x -= (e.clientX - p.x) / cam.z;
+    cam.y -= (e.clientY - p.y) / cam.z;
+    p.x = e.clientX; p.y = e.clientY;
+  } else if (pointers.size === 2) {
+    p.x = e.clientX; p.y = e.clientY;
+    const [a, b] = [...pointers.values()];
+    const dist = Math.hypot(a.x - b.x, a.y - b.y);
+    if (lastPinch > 0) {
+      const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+      zoomAt(mx, my, dist / lastPinch);
+    }
+    lastPinch = dist;
+  }
+});
+const endPointer = e => {
+  if (charge && e.pointerType === 'mouse' && e.button === 2) {
+    finishCharge();
+    return;
+  }
+  const p = pointers.get(e.pointerId);
+  const moved = p ? Math.hypot(e.clientX - p.sx, e.clientY - p.sy) : 999;
+  if (p && moved < 6 && (e.pointerType === 'touch' || e.button === 0)) {
+    setFollow(bodyAtScreen(e.clientX, e.clientY));
+    mouse.on = false;
+  }
+  pointers.delete(e.pointerId);
+  lastPinch = 0;
+};
+cv.addEventListener('pointerup', endPointer);
+cv.addEventListener('pointercancel', endPointer);
+cv.addEventListener('wheel', e => {
+  e.preventDefault();
+  zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0016));
+}, { passive: false });
+
+cv.addEventListener('contextmenu', e => e.preventDefault());
+
+cv.addEventListener('pointermove', e => {
+  if (e.pointerType === 'mouse') { mouse.x = e.clientX; mouse.y = e.clientY; mouse.on = true; }
+});
+cv.addEventListener('pointerleave', () => { mouse.on = false; });
+
+function finishCharge() {
+  if (!charge) return;
+  const c = charge;
+  charge = null;
+  if (performance.now() - c.t0 < 120) return;   // 짧은 실수 클릭은 무시
+  let ref = 0;
+  for (let i = 1; i < N; i++) if (R[i] > R[ref]) ref = i;
+  let density = 1;
+  if (N > 0) {
+    const vol = (4 / 3) * Math.PI * Math.pow(R[ref], 3);
+    if (vol > 0 && M[ref] > 0) density = M[ref] / vol;   // 장면과 같은 질량 스케일
+  }
+  let mass = (4 / 3) * Math.PI * Math.pow(c.r, 3) * density;
+  let total = 0;
+  for (let i = 0; i < N; i++) total += M[i];
+  if (c.bh) {
+    if (total > 0 && mass > total) mass = total;
+    const hr = Math.max(3, c.r * 0.42);         // 사건의 지평선은 훨씬 작게
+    const idx = addBody(c.x, c.y, 0, 0, hr, 0.08, 1, mass, '블랙홀 ' + (bhSeq++));
+    if (idx >= 0) BH[idx] = 1;
+    params.soft = Math.min(params.soft, 1.0);   // 특이점까지 또렷하게 당기도록
+  } else {
+    if (total > 0 && mass > total * 2) mass = total * 2;   // 장면 전체를 한 번에 삼키지 않게
+    addBody(c.x, c.y, 0, 0, c.r, c.hue, 1, mass, '새 천체 ' + (newSeq++));
+  }
+  accelValid = false;
+  updateStats(true);
+}
+
+function zoomAt(mx, my, k) {
+  const wx = cam.x + (mx - W / 2) / cam.z;
+  const wy = cam.y + (my - H / 2) / cam.z;
+  cam.z = Math.max(0.005, Math.min(14, cam.z * k));
+  cam.x = wx - (mx - W / 2) / cam.z;
+  cam.y = wy - (my - H / 2) / cam.z;
+}
+
+/* ───────────────────────── 호버 레이블 ───────────────────────── */
+function fmtMass(m) {
+  if (m >= 1000) return (m / 1000).toFixed(1) + 'k';
+  if (m >= 1) return m.toFixed(1);
+  if (m >= 0.001) return m.toFixed(3);
+  return m.toExponential(2);
+}
+
+function bodyAtScreen(px, py) {
+  const z = cam.z;
+  const wx = cam.x + (px - W / 2) / z;
+  const wy = cam.y + (py - H / 2) / z;
+  const tol = 8 / z;
+  let best = -1, bestD = Infinity;
+  for (let i = 0; i < N; i++) {
+    const dx = X[i] - wx, dy = Y[i] - wy;
+    const rr = R[i] + tol;
+    const d2 = dx * dx + dy * dy;
+    if (d2 <= rr * rr && d2 < bestD) { best = i; bestD = d2; }
+  }
+  return best;
+}
+
+function updateFollowChip() {
+  const el = document.getElementById('followChip');
+  if (!el) return;
+  if (followIdx >= 0 && followIdx < N) {
+    el.querySelector('b').textContent = NAMES[followIdx] || ('객체 ' + (followIdx + 1));
+    el.classList.remove('hidden');
+  } else {
+    el.classList.add('hidden');
+  }
+}
+
+function setFollow(i) {
+  followIdx = i;
+  updateFollowChip();
+  if (i >= 0 && typeof ctx !== 'undefined') ctx.clearRect(0, 0, W, H);
+}
+
+function freeCenterX() {
+  const p = document.getElementById('panel');
+  const pr = p ? p.getBoundingClientRect() : null;
+  const side = pr && pr.width < W * 0.72 && pr.height < H * 0.9;
+  const left = side ? pr.right + 10 : 0;
+  return left + Math.max(120, W - left) / 2;
+}
+
+function updateHover() {
+  if (!mouse.on || pointers.size > 0 || charge || !N) {
+    if (hoverIdx !== -1) { hoverEl.classList.remove('on'); hoverIdx = -1; }
+    return;
+  }
+  const z = cam.z;
+  const wx = cam.x + (mouse.x - W / 2) / z;
+  const wy = cam.y + (mouse.y - H / 2) / z;
+  const tol = 7 / z;
+  let best = -1, bestD = Infinity;
+  // 직전에 가리킨 천체가 조금 움직여도 레이블이 따라가도록 여유를 둠
+  if (hoverIdx >= 0 && hoverIdx < N) {
+    const dx = X[hoverIdx] - wx, dy = Y[hoverIdx] - wy;
+    const rr = R[hoverIdx] + 16 / z;
+    const d2 = dx * dx + dy * dy;
+    if (d2 <= rr * rr) { best = hoverIdx; bestD = d2; }
+  }
+  if (best < 0) {
+    for (let i = 0; i < N; i++) {
+      const dx = X[i] - wx, dy = Y[i] - wy;
+      const rr = R[i] + tol;
+      const d2 = dx * dx + dy * dy;
+      if (d2 <= rr * rr && d2 < bestD) { best = i; bestD = d2; }
+    }
+  }
+  if (best < 0) {
+    hoverEl.classList.remove('on');
+    hoverIdx = -1;
+    return;
+  }
+  if (best !== hoverIdx) {
+    hoverIdx = best;
+    hoverEl.querySelector('b').textContent = NAMES[best] || ('객체 ' + (best + 1));
+    hoverEl.querySelector('span').textContent = '질량 ' + fmtMass(M[best]) +
+      (BH[best] ? ' · 사건의 지평선 r ' : ' · r ') + R[best].toFixed(1);
+  }
+  hoverEl.classList.add('on');
+  hoverEl.style.left = mouse.x + 'px';
+  hoverEl.style.top = Math.max(30, Math.min(H - 30, mouse.y)) + 'px';
+  hoverEl.style.transform = (mouse.x > W - 190) ? 'translate(-100%,-50%)' : 'translate(14px,-50%)';
+}
+
+/* ───────────────────────── 렌더 ───────────────────────── */
+let lastStarX = NaN, lastStarY = NaN, lastStarZ = NaN;
+function drawStars(force) {
+  if (!force && cam.x === lastStarX && cam.y === lastStarY && cam.z === lastStarZ) return;
+  lastStarX = cam.x; lastStarY = cam.y; lastStarZ = cam.z;
+  bctx.clearRect(0, 0, W, H);
+  const ox = (-cam.x * cam.z * 0.018) % W;
+  const oy = (-cam.y * cam.z * 0.018) % H;
+  for (const s of stars) {
+    let px = (s.x * W + ox + W) % W;
+    let py = (s.y * H + oy + H) % H;
+    bctx.fillStyle = 'rgba(190,215,255,' + s.a.toFixed(3) + ')';
+    bctx.beginPath();
+    bctx.arc(px, py, s.r, 0, TAU);
+    bctx.fill();
+  }
+}
+
+function drawBlackHole(sx, sy, sr) {
+  const halo = Math.max(sr * 2.6, 12);
+  const g = ctx.createRadialGradient(sx, sy, sr * 0.7, sx, sy, halo);
+  g.addColorStop(0, 'rgba(255,150,60,0.38)');
+  g.addColorStop(0.35, 'rgba(255,120,40,0.15)');
+  g.addColorStop(1, 'rgba(255,90,20,0)');
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.arc(sx, sy, halo, 0, TAU); ctx.fill();
+
+  ctx.beginPath(); ctx.arc(sx, sy, sr * 1.06, 0, TAU);
+  ctx.strokeStyle = 'rgba(255,200,130,0.95)';
+  ctx.lineWidth = Math.max(1, sr * 0.1);
+  ctx.stroke();
+
+  ctx.beginPath(); ctx.arc(sx, sy, sr, 0, TAU);
+  ctx.fillStyle = '#000';
+  ctx.fill();
+
+  ctx.beginPath(); ctx.arc(sx, sy, sr * 0.97, 0, TAU);
+  ctx.strokeStyle = 'rgba(255,240,200,0.35)';
+  ctx.lineWidth = 0.8;
+  ctx.stroke();
+}
+
+const glowCache = new Map();
+function glowSprite(hue) {
+  const key = Math.round(hue / 15) * 15;
+  let c = glowCache.get(key);
+  if (c) return c;
+  c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d');
+  const grd = g.createRadialGradient(64, 64, 8, 64, 64, 64);
+  grd.addColorStop(0, 'hsla(' + key + ',90%,68%,0.38)');
+  grd.addColorStop(0.3, 'hsla(' + key + ',90%,63%,0.13)');
+  grd.addColorStop(0.65, 'hsla(' + key + ',90%,60%,0.04)');
+  grd.addColorStop(1, 'hsla(' + key + ',90%,60%,0)');
+  g.fillStyle = grd;
+  g.fillRect(0, 0, 128, 128);
+  glowCache.set(key, c);
+  return c;
+}
+
+function bodyColor(i) {
+  const rad = R[i];
+  const hue = HU[i] * 360;
+  const light = Math.min(78, 46 + rad * 0.9);
+  return 'hsl(' + hue.toFixed(0) + ' 82% ' + light.toFixed(0) + '%)';
+}
+
+let lastFrame = performance.now();
+let fpsAcc = 0, fpsCount = 0, fpsShow = 60;
+let physMs = 0;
+
+function render() {
+  const t0 = performance.now();
+
+  if (followIdx >= 0 && followIdx < N) {
+    cam.x = X[followIdx] - (freeCenterX() - W / 2) / cam.z;
+    cam.y = Y[followIdx];
+  }
+
+  updateHover();
+  if (starfieldOn) drawStars();
+
+  if (trails) {
+    if (prevCamZ > 0) {
+      const zr = cam.z / prevCamZ;
+      const dx = (prevCamX - cam.x) * cam.z;
+      const dy = (prevCamY - cam.y) * cam.z;
+      if (Math.abs(zr - 1) > 0.0015) {
+        ctx.clearRect(0, 0, W, H);
+      } else if (Math.abs(dx) > 0.2 || Math.abs(dy) > 0.2) {
+        if (tbuf.width !== ctx.canvas.width || tbuf.height !== ctx.canvas.height) {
+          tbuf.width = ctx.canvas.width; tbuf.height = ctx.canvas.height;
         }
-
-        function zoomOut() {
-            for (let i = 0; i < numObjects; i++) {
-                const obj = objects[i]; 
-              //  obj.x *= 0.9;
-                obj.y =obj.y * 0.9;
-              //  obj.radius *= 0.9;
-            }
-        }
-
-        function init() {
-            canvas.width = window.innerWidth;
-            canvas.height = window.innerHeight;
-            ctx.fillStyle = 'white';
-            ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-            for (let i = 0; i < numObjects; i++) {
-                const mass = Math.random() * 20 + 10;
-                const radius = Math.random() * 10 + 1;
-                const density = mass / (3.14 * radius * radius);
-                const x = Math.random() * (canvas.width - radius * 2) + radius;
-                const y = Math.random() * (canvas.height - radius * 2) + radius;
-                const dx = (Math.random() - 0.5) * 2;
-                const dy = (Math.random() - 0.5) * 2;
-                const wave = 1;
-                const rot = Math.random() * 360;
-                const drot = ((Math.random() - 0.5) * 2) * 5;
-                objects.push({ x, y, dx, dy, mass, density, radius, wave, rot, drot });
-
-                totalMass += mass;
-            }
-            update();
-        }
-
-
-
-        /////////////////////////////////////////
-        // 업데이트 
-        /////////////////////////////////////////
-        function update() {
-            ctx.fillStyle = 'rgba(255,255,255,0.2)';
-            ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-            let tempX = 0;
-            let tempY = 0;
-
-            for (let i = 0; i < numObjects; i++) {
-                const obj1 = objects[i];
-
-                for (let j = i + 1; j < numObjects; j++) {
-                    const obj2 = objects[j];
-                    applyGravity(obj1, obj2);
-                }
-
-                obj1.x += obj1.dx;
-                obj1.y += obj1.dy;
-
-                obj1.rot += obj1.drot;
-
-                // wave 감소
-                if (obj1.wave > 1) { obj1.wave += -0.01 };
-
-                // 각속도 감소
-                obj1.drot = obj1.drot * 0.999;
-
-
-                // 경계를 넘어가면 반대쪽으로 나옴
-                if (wrapAround) {
-                    if (obj1.x + obj1.radius > canvas.width) {
-                        obj1.x = obj1.radius;
-                    } else if (obj1.x - obj1.radius < 0) {
-                        obj1.x = canvas.width - obj1.radius;
-                    }
-
-                    if (obj1.y + obj1.radius > canvas.height) {
-                        obj1.y = obj1.radius;
-                    } else if (obj1.y - obj1.radius < 0) {
-                        obj1.y = canvas.height - obj1.radius;
-                    }
-                }
-
-                // 질량 중심좌표 계산 준비
-                tempX += obj1.x * obj1.mass;
-                tempY += obj1.y * obj1.mass;
-            }
-
-            // 질량 중심 좌표 계산
-            cx = tempX / totalMass;
-            cy = tempY / totalMass;
-
-            // 질량중심으로 화면 고정
-            if (center) {
-                moveCenter((canvas.width / 2 - cx) / 10, (canvas.height / 2 - cy) / 10);
-                //    const normalizedVector = normalizeVector(canvas.width / 2 - cx, canvas.height / 2 - cy);
-                //    moveCenter(normalizedVector.x*10, normalizedVector.y*10);
-                //  cx = canvas.width / 2;
-                //  cy = canvas.height / 2;
-
-            }
-
-            for (let i = 0; i < numObjects; i++) {
-                const obj = objects[i];
-                if (blob) {
-                    drawBlob(obj);
-                }
-                else {
-                    drawObject(obj);
-                }
-            }
-
-            // 질량 중심 좌표 그리기
-            drawCrosshair(cx, cy, 5);
-
-            time++;
-            ctx.fillStyle = 'black';
-            ctx.font = '16px Arial';
-            ctx.fillText('개체 수: ' + numObjects + ' 총질량:' + totalMass, 10, 20);
-            ctx.fillText('경과 시간: ' + Math.round(time / 60 * 10) / 10, 10, 40); // 60 fps라고 가정
-            ctx.fillText('0: ' + Math.round(objects[0].x) + ' ' + Math.round(objects[0].y) + ' ' + Math.round(objects[0].mass) + ' ' + Math.round(objects[0].radius), 10, 60);
-            ctx.fillText('c ' + Math.round(cx) + ' ' + Math.round(cy), 10, 80);
-            requestAnimationFrame(update);
-        }
-
-        function applyGravity(obj1, obj2) {
-            const dx = obj2.x - obj1.x;
-            const dy = obj2.y - obj1.y;
-            const distance = Math.sqrt(dx * dx + dy * dy);
-            const force = (obj1.mass * obj2.mass) / (distance * distance);
-
-            const accelerationX = (force * dx) / (distance * obj1.mass);
-            const accelerationY = (force * dy) / (distance * obj1.mass);
-
-            obj1.dx += accelerationX;
-            obj1.dy += accelerationY;
-            obj2.dx -= accelerationX;
-            obj2.dy -= accelerationY;
-
-            checkCollision(obj1, obj2, distance);
-        }
-
-        //
-        // 충돌 작업
-        //
-        function checkCollision(obj1, obj2, distance) {
-            if (distance < obj1.radius + obj2.radius) {
-                // 속도의 가중평균
-                obj1.dx = weightedAverage(obj1.dx, obj1.mass, obj2.dx, obj2.mass);
-                obj1.dy = weightedAverage(obj1.dy, obj1.mass, obj2.dy, obj2.mass);
-
-                // 지름의 평균
-                obj1.radius = Math.sqrt(obj1.radius ** 2 + obj2.radius ** 2);
-                // obj1.radius = (obj1.radius + obj2.radius) / 2;
-
-
-                obj1.density = 1;
-
-                //좌표의 가중평균
-                obj1.x = weightedAverage(obj1.x, obj1.mass, obj2.x, obj2.mass);
-                obj1.y = weightedAverage(obj1.y, obj1.mass, obj2.y, obj2.mass);
-
-
-                // 충돌각에 따른 각속도 변화
-                if (calculateAngle(obj1.dx, obj1.dy, obj2.dx, obj2.dy) > 90) {
-                    obj1.drot = weightedAverage(obj1.drot, obj1.mass, obj2.drot, obj2.mass);
-                } else {
-                    obj1.drot = weightedAverage(obj1.drot, speed(obj1.dx, obj1.dy), obj2.drot, speed(obj2.dx, obj2.dy)) * 2;
-                }
-
-
-                // 충돌시 웨브 증가
-                obj1.wave = weightedAverage(obj1.wave, obj1.mass, obj2.wave, obj2.mass) + 1;
-
-                //질량 병합
-                obj1.mass += obj2.mass;
-
-
-
-                objects.splice(objects.indexOf(obj2), 1);
-                numObjects--;
-            }
-        }
-
-        function drawCrosshair(x, y, size) {
-            ctx.beginPath();
-            ctx.moveTo(x - size, y);
-            ctx.lineTo(x + size, y);
-            ctx.moveTo(x, y - size);
-            ctx.lineTo(x, y + size);
-            ctx.strokeStyle = "red";
-            ctx.stroke();
-        }
-
-        function drawObject(obj) {
-            ctx.beginPath();
-            ctx.arc(obj.x, obj.y, obj.radius, 0, Math.PI * 2, false);
-            const densityRatio = obj.density / 10;
-            // const color = `rgb(${255 - densityRatio * 255}, ${255 - densityRatio * 255}, ${255 - densityRatio * 255})`;
-            const color = `rgb(${255}, ${255}, ${255})`;
-
-            ctx.fillStyle = "black";
-            ctx.fill();
-            ctx.closePath();
-        }
-
-        function drawBlob(obj) {
-            // Set the colors
-            ctx.fillStyle = "White"; // Red
-            ctx.strokeStyle = "#000000"; // Black
-
-            // Draw the circle with wavy margin
-            const centerX = obj.x;
-            const centerY = obj.y;
-            const radius = obj.radius;
-            const waveLength = Math.round(obj.radius / 7 + obj.wave);
-            const waveAmplitude = Math.sin(time / 20) + (obj.radius / 100) + obj.wave;
-
-            ctx.beginPath();
-
-            // Matrix transformation
-            ctx.translate(centerX, centerY);
-            ctx.rotate(obj.rot * Math.PI / 180);
-            ctx.translate(-centerX, -centerY);
-
-            ctx.moveTo(centerX + radius, centerY);
-
-            for (let angle = 0; angle <= Math.PI * 2; angle += 0.1) {
-                const x =
-                    centerX + Math.cos(angle) * (radius + Math.sin(angle * waveLength) * waveAmplitude);
-                const y =
-                    centerY + Math.sin(angle) * (radius + Math.sin(angle * waveLength) * waveAmplitude);
-                ctx.lineTo(x, y);
-            }
-
-            ctx.closePath();
-            ctx.fill();
-            ctx.stroke();
-
-            //회전 복구
-            ctx.translate(centerX, centerY);
-            ctx.rotate(- obj.rot * Math.PI / 180);
-            ctx.translate(-centerX, -centerY);
-        }
-
-        // 각도 계산 (벡터)
-        function calculateAngle(x1, y1, x2, y2) {
-            const dotProduct = x1 * x2 + y1 * y2;
-            const magnitude1 = Math.sqrt(x1 * x1 + y1 * y1);
-            const magnitude2 = Math.sqrt(x2 * x2 + y2 * y2);
-
-            const cosAngle = dotProduct / (magnitude1 * magnitude2);
-            const radianAngle = Math.acos(cosAngle);
-            const degreeAngle = radianAngle * (180 / Math.PI);
-
-            return degreeAngle;
-        }
-
-        // 속도 계산
-        function speed(dx, dy) {
-            return Math.sqrt(dx ** 2 + dy ** 2);
-        }
-
-        // 가중평균
-        function weightedAverage(val1, w1, val2, w2) {
-            return (val1 * w1 + val2 * w2) / (w1 + w2);
-        }
-
-        function normalizeVector(x, y) {
-            const magnitude = Math.sqrt(x * x + y * y);
-            if (magnitude !== 0) {
-                const normalizedX = x / magnitude;
-                const normalizedY = y / magnitude;
-                return { x: normalizedX, y: normalizedY };
-            } else {
-                return { x: 0, y: 0 }; // Handling zero magnitude case
-            }
-        }
-
-        function handleMiddleButtonClick(event) {
-            if (event.button === 1) {
-                console.log("Middle mouse button clicked!");
-                console.log("Mouse coordinates - X: " + event.clientX + ", Y: " + event.clientY);
-
-                moveCenter(canvas.width / 2 - cx, canvas.height / 2 - cy);
-
-                cx = canvas.width / 2;
-                cy = canvas.height / 2;
-
-            }
-        }
-
-
-
-        window.addEventListener('resize', function () {
-            canvas.width = window.innerWidth;
-            canvas.height = window.innerHeight;
-
-        });
-
-        // Add event listener to the button
-        const button1 = document.getElementById("btnWrapAround");
-        button1.addEventListener("click", function () { wrapAround = !wrapAround; });
-        const button2 = document.getElementById("btnBlob");
-        button2.addEventListener("click", function () { blob = !blob; });
-        //btnZoomOut
-        const button3 = document.getElementById("btnZoomOut");
-        button3.addEventListener("click", zoomOut());
-
-        window.addEventListener("mousedown", handleMiddleButtonClick);
-
-
-        init();
-    </script>
+        const tg = tbuf.getContext('2d');
+        tg.setTransform(1, 0, 0, 1, 0, 0);
+        tg.clearRect(0, 0, tbuf.width, tbuf.height);
+        tg.drawImage(ctx.canvas, 0, 0);
+        ctx.globalCompositeOperation = 'copy';
+        ctx.drawImage(tbuf, dx, dy, W, H);
+        ctx.globalCompositeOperation = 'source-over';
+      }
+    }
+    prevCamX = cam.x; prevCamY = cam.y; prevCamZ = cam.z;
+    ctx.globalCompositeOperation = 'destination-out';
+    ctx.fillStyle = 'rgba(0,0,0,0.14)';
+    ctx.fillRect(0, 0, W, H);
+    ctx.globalCompositeOperation = 'source-over';
+  } else {
+    ctx.clearRect(0, 0, W, H);
+  }
+
+  ctx.save();
+  const z = cam.z, ox = W / 2 - cam.x * z, oy = H / 2 - cam.y * z;
+
+  let glowBudget = 40;
+  for (let i = 0; i < N; i++) {
+    const sx = X[i] * z + ox, sy = Y[i] * z + oy;
+    const sr = R[i] * z;
+    if (sr < 0.25) continue;
+    if (sx < -sr - 30 || sx > W + sr + 30 || sy < -sr - 30 || sy > H + sr + 30) continue;
+    const hue = HU[i] * 360;
+    const light = Math.min(78, 46 + R[i] * 0.9);
+    if (BH[i]) {
+      drawBlackHole(sx, sy, Math.max(sr, 1.5));
+    } else {
+      if (sr > 6 && glowBudget-- > 0) {
+        const sp = glowSprite(hue);
+        const rad = sr * 2.3;
+        ctx.drawImage(sp, sx - rad, sy - rad, rad * 2, rad * 2);
+      }
+      ctx.fillStyle = 'hsl(' + hue.toFixed(0) + ' 82% ' + light.toFixed(0) + '%)';
+      ctx.beginPath(); ctx.arc(sx, sy, Math.max(sr, 1.1), 0, TAU); ctx.fill();
+    }
+
+    if (i === hoverIdx) {
+      ctx.strokeStyle = 'rgba(150,215,255,.9)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(sx, sy, Math.max(sr + 3.5, 6), 0, TAU);
+      ctx.stroke();
+    }
+
+    if (showLabels && sr > 9) {
+      ctx.fillStyle = 'rgba(210,230,255,0.6)';
+      ctx.font = '10px system-ui,sans-serif';
+      const lbl = M[i] >= 1000 ? (M[i] / 1000).toFixed(1) + 'k' : M[i].toFixed(2);
+      ctx.fillText(lbl, sx + sr + 4, sy + 3);
+    }
+  }
+
+  if (charge) {
+    const isBH = charge.bh;
+    const rWorld = isBH ? Math.max(3, charge.r * 0.42) : charge.r;
+    const csx = charge.x * z + ox, csy = charge.y * z + oy;
+    const csr = Math.max(rWorld * z, 2);
+    ctx.beginPath(); ctx.arc(csx, csy, csr, 0, TAU);
+    if (isBH) {
+      ctx.fillStyle = 'rgba(0,0,0,0.75)';
+      ctx.fill();
+      ctx.setLineDash([5, 4]);
+      ctx.strokeStyle = 'rgba(255,195,125,.95)';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+      ctx.setLineDash([]);
+    } else {
+      ctx.fillStyle = 'hsla(' + (charge.hue * 360).toFixed(0) + ',85%,65%,0.16)';
+      ctx.fill();
+      ctx.setLineDash([5, 4]);
+      ctx.strokeStyle = 'rgba(170,220,255,.9)';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    ctx.fillStyle = isBH ? 'rgba(255,215,170,.9)' : 'rgba(220,240,255,.85)';
+    ctx.font = '11px system-ui,sans-serif';
+    ctx.fillText((isBH ? '블랙홀 r ' : 'r ') + rWorld.toFixed(1), csx + csr + 7, csy + 4);
+  }
+
+  for (let k = flashes.length - 1; k >= 0; k--) {
+    const f = flashes[k];
+    f.t += 0.045;
+    if (f.t >= 1) { flashes.splice(k, 1); continue; }
+    const rr = (f.r + f.t * f.r * 3.5) * z;
+    ctx.strokeStyle = 'hsla(' + (f.hue * 360).toFixed(0) + ',90%,75%,' + ((1 - f.t) * 0.55).toFixed(3) + ')';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(f.x * z + ox, f.y * z + oy, Math.max(rr, 1), 0, TAU);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  physMs = physMs * 0.9 + (performance.now() - t0) * 0.1;
+}
+
+/* ───────────────────────── 루프 ───────────────────────── */
+function maxSubsteps(n) {
+  if (n <= 260) return 10;
+  if (n <= 650) return 4;
+  return 2;
+}
+
+function frame(now) {
+  const dtReal = Math.min(0.1, (now - lastFrame) / 1000);
+  lastFrame = now;
+
+  if (charge) {
+    const p = Math.min(1, (performance.now() - charge.t0) / 1800);
+    charge.r = 2 + 40 * Math.pow(p, 0.75);
+    charge.bh = shiftDown;
+  }
+
+  if (playing) {
+    const p0 = performance.now();
+    const sub = Math.max(1, Math.min(maxSubsteps(N), Math.ceil(timeScale)));
+    let dt = baseDt * timeScale / sub;
+    if (dt > 0.24) dt = 0.24;
+    for (let i = 0; i < sub; i++) stepOnce(dt);
+    physMsAvg = physMsAvg * 0.85 + (performance.now() - p0) * 0.15;
+  }
+
+  render();
+
+  fpsAcc += dtReal; fpsCount++;
+  if (fpsAcc >= 0.5) {
+    fpsShow = fpsCount / fpsAcc;
+    fpsAcc = 0; fpsCount = 0;
+    updateStats();
+  }
+  requestAnimationFrame(frame);
+}
+
+let statTick = 0;
+function updateStats(force) {
+  const t = performance.now();
+  if (!force && t - statTick < 180) return;
+  statTick = t;
+  document.getElementById('cnt').textContent = N;
+  document.getElementById('fps').textContent = fpsShow.toFixed(0);
+  document.getElementById('simt').textContent = simTime.toFixed(0);
+  document.getElementById('tunit').textContent = timeUnit;
+  document.getElementById('phys').textContent = physMsAvg.toFixed(1);
+}
+
+/* ───────────────────────── UI 배선 ───────────────────────── */
+const $ = id => document.getElementById(id);
+
+const speedEl = $('speed'), restEl = $('rest'), gravEl = $('grav');
+
+function tsFromSlider(v) { return 0.1 * Math.pow(100, v / 100); }
+function setSliders() {
+  gravEl.value = String(Math.round(params.G * 100));
+  $('gravv').textContent = params.G.toFixed(1);
+  restEl.value = String(Math.round(params.rest * 100));
+  $('restv').textContent = params.rest.toFixed(2);
+}
+
+speedEl.addEventListener('input', () => {
+  timeScale = tsFromSlider(+speedEl.value);
+  $('speedv').textContent = (timeScale < 0.95 ? timeScale.toFixed(2) : timeScale.toFixed(1)) + '×';
+});
+restEl.addEventListener('input', () => {
+  params.rest = +restEl.value / 100;
+  $('restv').textContent = params.rest.toFixed(2);
+});
+gravEl.addEventListener('input', () => {
+  params.G = +gravEl.value / 100;
+  $('gravv').textContent = params.G.toFixed(1);
+  accelValid = false;
+});
+
+$('btnPlay').addEventListener('click', () => {
+  playing = !playing;
+  $('btnPlay').textContent = playing ? '⏸ 정지' : '▶ 재생';
+  $('btnPlay').classList.toggle('on', !playing);
+});
+$('btnStep').addEventListener('click', () => {
+  const dt = baseDt * Math.max(timeScale, 1) / Math.max(1, Math.ceil(Math.max(timeScale, 1)));
+  stepOnce(Math.min(dt, 0.2));
+  updateStats(true);
+});
+$('btnFit').addEventListener('click', () => { setFollow(-1); fitView(); });
+$('btnNew').addEventListener('click', () => generators[presetName]());
+$('btnGen').addEventListener('click', () => generators[presetName]());
+function hidePresetHint() {
+  $('tip').classList.remove('show');
+  $('preset').classList.remove('pulse');
+  placeHelp();
+}
+$('preset').addEventListener('pointerdown', hidePresetHint);
+$('preset').addEventListener('change', e => {
+  hidePresetHint();
+  presetName = e.target.value;
+  generators[presetName]();
+  updateHelp();
+  placeHelp();
+});
+const PRESET_INFO = {
+  dust200: ['랜덤 소행성 200', '무게와 속도가 제각각인 소행성 200개가 서로 끌어당기며 합쳐지는 기본 장면이에요. 탄성이 낮아 부딪히면 대부분 하나로 합쳐져요.'],
+  dust1000: ['랜덤 소행성 1000', '같은 장면을 1000개로 늘렸어요. 서로 계산하는 쌍이 50만 개라 무거우니, 느리면 시간 배율을 낮춰보세요.'],
+  earthmoon: ['지구 · 달', '지구와 달, 그리고 주변을 도는 작은 파편들이에요. 달은 약 420거리에서 지구를 안정적으로 공전해요.'],
+  solar: ['태양계', '태양과 8개 행성을 화면에 맞게 축소한 모형이에요. 질량과 속도는 실제 비율이 아니라 보기 좋게 조정한 값이에요.'],
+  real: ['태양계 (실제 비율)', '실제 장반경과 질량 비율을 쓴 태양계예요. 1 시뮬초가 1일이라 수성은 88초, 지구는 365초에 한 바퀴 돌아요. 휠로 확대하면 달과 목성의 위성들도 볼 수 있어요.'],
+  binary: ['쌍성계', '같은 무게의 두 항성이 서로를 도는 쌍성계에 먼지 원반을 더한 장면이에요.'],
+  disk: ['원시 행성 원반', '중심핵 주위의 원시 행성 원반이에요. 입자들이 원궤도를 돌며 천천히 뭉쳐요.'],
+  bhdisk: ['블랙홀 · 강착 원반', '가운데 블랙홀과 그 둘레의 강착 원반이에요. 지평선에 닿는 입자는 흡수되고, 원반은 탄성 1.0이라 오래 유지돼요.']
+};
+let helpPinned = false;
+let followIdx = -1;
+let prevCamX = 0, prevCamY = 0, prevCamZ = 0;
+const tbuf = document.createElement('canvas');
+
+function updatePanelTitle() {
+  const el = document.getElementById('hdTitle');
+  if (!el) return;
+  const info = PRESET_INFO[presetName] || PRESET_INFO.dust200;
+  el.textContent = $('panel').classList.contains('min') ? info[0] : 'CONTROL';
+}
+
+function updateHelp() {
+  const info = PRESET_INFO[presetName] || PRESET_INFO.dust200;
+  updatePanelTitle();
+  $('helpPop').querySelector('b').textContent = info[0];
+  $('helpPop').querySelector('span').textContent = info[1];
+}
+
+function setHelp(on) {
+  $('helpPop').classList.toggle('on', on);
+  $('helpBtn').classList.toggle('on', on);
+  if (on) updateHelp();
+}
+
+function placeHelp() {
+  const wrap = $('helpWrap');
+  if (window.innerWidth < 560) {
+    const p = $('panel').getBoundingClientRect();
+    let top = p.top;
+    const tip = $('tip');
+    if (tip && tip.classList.contains('show')) top = Math.min(top, tip.getBoundingClientRect().top);
+    wrap.style.bottom = Math.max(12, window.innerHeight - top + 10) + 'px';
+  } else {
+    wrap.style.bottom = '14px';
+  }
+}
+
+$('helpBtn').addEventListener('mouseenter', () => setHelp(true));
+$('helpBtn').addEventListener('mouseleave', () => { if (!helpPinned) setHelp(false); });
+$('helpBtn').addEventListener('click', e => {
+  e.stopPropagation();
+  helpPinned = !helpPinned;
+  setHelp(helpPinned);
+});
+document.addEventListener('click', e => {
+  if (helpPinned && !e.target.closest('#helpWrap')) { helpPinned = false; setHelp(false); }
+});
+document.getElementById('followClear').addEventListener('click', e => {
+  e.stopPropagation();
+  setFollow(-1);
+});
+
+$('trail').addEventListener('change', e => { trails = e.target.checked; if (!trails) ctx.clearRect(0, 0, W, H); });
+$('labels').addEventListener('change', e => { showLabels = e.target.checked; });
+$('starsChk').addEventListener('change', e => {
+  starfieldOn = e.target.checked;
+  bg.style.display = starfieldOn ? '' : 'none';
+  if (starfieldOn) drawStars(true);
+});
+$('mergeAll').addEventListener('change', e => { alwaysMerge = e.target.checked; });
+function togglePanel() {
+  hidePresetHint();
+  const p = $('panel');
+  p.classList.toggle('min');
+  $('btnMin').textContent = p.classList.contains('min') ? '▴' : '▾';
+  updatePanelTitle();
+  placeHelp();
+}
+$('btnMin').addEventListener('click', e => { e.stopPropagation(); togglePanel(); });
+document.querySelector('#panel .hd').addEventListener('click', togglePanel);
+
+window.addEventListener('keydown', e => { if (e.key === 'Shift') shiftDown = true; });
+window.addEventListener('keyup', e => { if (e.key === 'Shift') shiftDown = false; });
+window.addEventListener('blur', () => { shiftDown = false; });
+
+window.addEventListener('keydown', e => {
+  if (e.code === 'Space') { e.preventDefault(); $('btnPlay').click(); }
+  else if (e.key === 'f' || e.key === 'F') fitView();
+  else if (e.key === 'Escape') setFollow(-1);
+  else if (e.key === '+' || e.key === '=') { speedEl.value = Math.min(100, +speedEl.value + 5); speedEl.dispatchEvent(new Event('input')); }
+  else if (e.key === '-') { speedEl.value = Math.max(0, +speedEl.value - 5); speedEl.dispatchEvent(new Event('input')); }
+});
+
+/* ───────────────────────── 저장 / 불러오기 ───────────────────────── */
+const LS_INDEX = 'gravity.slots.v1';
+
+function serialize() {
+  const bodies = [];
+  for (let i = 0; i < N; i++) {
+    bodies.push([
+      +X[i].toFixed(4), +Y[i].toFixed(4), +VX[i].toFixed(6), +VY[i].toFixed(6),
+      +M[i].toPrecision(10), +R[i].toFixed(3), +HU[i].toFixed(3), NAMES[i] || '', BH[i] ? 1 : 0
+    ]);
+  }
+  return {
+    v: 1, name: presetName, time: +simTime.toFixed(2),
+    g: params.G, rest: params.rest, fitR: preferredFit, bodies,
+    orbiters: ORBITERS.map(o => [o.i, o.host, +o.dist.toFixed(3), +o.ang.toFixed(5), +o.omega.toFixed(8)])
+  };
+}
+
+function deserialize(data) {
+  if (!data || !Array.isArray(data.bodies)) throw new Error('잘못된 파일 형식');
+  clearAll();
+  params.G = typeof data.g === 'number' ? data.g : 2.0;
+  params.rest = typeof data.rest === 'number' ? data.rest : 0.2;
+  setSliders();
+  for (const b of data.bodies) {
+    if (N >= CAP) break;
+    const i = N++;
+    X[i] = b[0]; Y[i] = b[1]; VX[i] = b[2]; VY[i] = b[3];
+    M[i] = b[4]; R[i] = b[5]; HU[i] = b[6];
+    NAMES[i] = (typeof b[7] === 'string' && b[7]) ? b[7] : ('객체 ' + (i + 1));
+    BH[i] = b[8] ? 1 : 0;
+    AX[i] = 0; AY[i] = 0; AL[i] = 1;
+  }
+  simTime = data.time || 0;
+  ORBITERS.length = 0;
+  if (Array.isArray(data.orbiters)) {
+    for (const o of data.orbiters) {
+      if (o[0] >= 0 && o[0] < N && o[1] >= 0 && o[1] < N)
+        ORBITERS.push({ i: o[0], host: o[1], dist: o[2], ang: o[3], omega: o[4] });
+    }
+  }
+  preferredFit = (typeof data.fitR === 'number') ? data.fitR : null;
+  accelValid = false;
+  computeAccel();
+  fitView(preferredFit);
+  updateStats(true);
+}
+
+function getSlots() {
+  try { return JSON.parse(localStorage.getItem(LS_INDEX) || '[]'); }
+  catch (e) { return []; }
+}
+function setSlots(a) { localStorage.setItem(LS_INDEX, JSON.stringify(a)); }
+
+function renderSlots() {
+  const list = $('slotList');
+  const slots = getSlots();
+  if (!slots.length) {
+    list.innerHTML = '<div style="opacity:.45;font-size:11px;padding:6px 2px">저장된 상태가 없어요</div>';
+    return;
+  }
+  list.innerHTML = '';
+  for (const name of slots) {
+    let rec = null;
+    try { rec = JSON.parse(localStorage.getItem('gravity.slot.' + name)); } catch (e) {}
+    const row = document.createElement('div');
+    row.className = 'slot';
+    const nm = document.createElement('div');
+    nm.className = 'nm';
+    nm.textContent = name;
+    const meta = document.createElement('div');
+    meta.className = 'meta';
+    meta.textContent = rec ? (rec.bodies.length + '개 · ' + (rec.time | 0) + 's') : '깨짐';
+    const del = document.createElement('button');
+    del.className = 'del';
+    del.textContent = '✕';
+    del.addEventListener('click', ev => {
+      ev.stopPropagation();
+      if (!confirm('"' + name + '" 저장을 지울까요?')) return;
+      localStorage.removeItem('gravity.slot.' + name);
+      setSlots(getSlots().filter(x => x !== name));
+      renderSlots();
+    });
+    nm.addEventListener('click', () => {
+      try {
+        const d = JSON.parse(localStorage.getItem('gravity.slot.' + name));
+        deserialize(d);
+        $('modal').classList.add('hidden');
+      } catch (err) { alert('불러오기 실패: ' + err.message); }
+    });
+    row.append(nm, meta, del);
+    list.appendChild(row);
+  }
+}
+
+function openModal(title, showSave) {
+  $('mTitle').textContent = title;
+  $('saveName').style.display = showSave ? '' : 'none';
+  $('doSave').style.display = showSave ? '' : 'none';
+  if (showSave) {
+    const d = new Date();
+    const pad = n => String(n).padStart(2, '0');
+    $('saveName').value = presetName + ' ' + (d.getMonth() + 1) + '/' + d.getDate() + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  }
+  renderSlots();
+  $('modal').classList.remove('hidden');
+}
+
+$('btnSave').addEventListener('click', () => openModal('임시저장', true));
+$('btnLoad').addEventListener('click', () => openModal('불러오기', false));
+$('closeModal').addEventListener('click', () => $('modal').classList.add('hidden'));
+$('modal').addEventListener('click', e => { if (e.target === $('modal')) $('modal').classList.add('hidden'); });
+
+$('doSave').addEventListener('click', () => {
+  const name = ($('saveName').value || '').trim() || ('저장 ' + Date.now());
+  try {
+    localStorage.setItem('gravity.slot.' + name, JSON.stringify(serialize()));
+    const slots = getSlots().filter(x => x !== name);
+    slots.unshift(name);
+    setSlots(slots.slice(0, 20));
+    renderSlots();
+  } catch (e) { alert('저장 실패: ' + e.message); }
+});
+
+$('btnExport').addEventListener('click', () => {
+  const blob = new Blob([JSON.stringify(serialize())], { type: 'application/json' });
+  const a = document.createElement('a');
+  const d = new Date();
+  const pad = n => String(n).padStart(2, '0');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'gravity-' + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '-' + pad(d.getHours()) + pad(d.getMinutes()) + '.json';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+});
+
+$('fileIn').addEventListener('change', e => {
+  const f = e.target.files && e.target.files[0];
+  if (!f) return;
+  const rd = new FileReader();
+  rd.onload = () => {
+    try { deserialize(JSON.parse(rd.result)); }
+    catch (err) { alert('불러오기 실패: ' + err.message); }
+  };
+  rd.readAsText(f);
+  e.target.value = '';
+});
+
+/* ───────────────────────── 시작 ───────────────────────── */
+resize();
+drawStars(true);
+if (window.innerWidth < 560) {
+  $('panel').classList.add('min');
+  $('btnMin').textContent = '▴';
+  updatePanelTitle();
+}
+const startTs = tsFromSlider(+speedEl.value);
+timeScale = startTs;
+$('speedv').textContent = '1.0×';
+presetName = 'bhdisk';
+$('preset').value = 'bhdisk';
+genBlackHoleDisk();
+placeHelp();
+updateHelp();
+setTimeout(() => {
+  if (!$('preset').classList.contains('pulse')) return;
+  const collapsed = $('panel').classList.contains('min');
+  $('tip').textContent = collapsed ? '눌러서 펼치면 샘플을 바꿀 수 있어요 ▼' : '여기를 눌러 샘플을 골라보세요 ▼';
+  $('tip').classList.add('show');
+  placeHelp();
+}, 900);
+setTimeout(() => { $('tip').classList.remove('show'); placeHelp(); }, 9000);
+$('tip').addEventListener('click', () => {
+  $('panel').classList.remove('min');
+  $('btnMin').textContent = '▾';
+  hidePresetHint();
+});
+
+lastFrame = performance.now();
+requestAnimationFrame(frame);
+
+/* 테스트/디버그용 */
+window.GRAV = {
+  get N() { return N; },
+  get simTime() { return simTime; },
+  params,
+  gen: k => generators[k](),
+  step: (dt) => stepOnce(dt || 0.05),
+  bench(count, steps) {
+    const t0 = performance.now();
+    for (let i = 0; i < steps; i++) stepOnce(0.05);
+    return (performance.now() - t0) / steps;
+  },
+  serialize, deserialize,
+  cam,
+  screenOf: i => [(X[i] - cam.x) * cam.z + W / 2, (Y[i] - cam.y) * cam.z + H / 2]
+};
+</script>
 </body>
-
 </html>
