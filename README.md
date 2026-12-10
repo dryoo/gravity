@@ -4,6 +4,8 @@
 
 **https://vaslor.kr/gravity/**
 
+![우주 먼지 · 블랙홀 강착 원반](screenshot.png)
+
 ## 기능
 
 - 소행성 200개 / 1000개를 전수 계산하는 O(N²) 중력 (Float64Array, 1000개체 약 2.4ms/step)
